@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.home
 
+import io.github.sharveshar.mnyboxd.domain.insights.SafeToSpend
+import io.github.sharveshar.mnyboxd.ui.budgets.safeToSpend
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +61,8 @@ data class HomeUiState(
     val budget: BudgetView? = null,
     /** Spending so far in the month, day by day (running total), for the line behind the balance. */
     val monthToDate: List<Long> = emptyList(),
+    /** Safe to spend each day for the rest of the overall budget's week or month; null without one. */
+    val safe: SafeToSpend? = null,
     /** Budgets at 80% or more right now: today, this week or this month, as each one runs. */
     val alerts: List<HomeAlert> = emptyList(),
     /** This week so far against the same days last week. */
@@ -131,6 +135,7 @@ class HomeViewModel(repos: Repositories, private val zone: () -> ZoneId = { Zone
                 spentToday = Insights.netSpend(records.filter { it.occurredAt in todayRange }),
                 budget = overall?.let { b -> BudgetMath.view(b.period, b.amountPaise, month, today, DailySpend.of(records, pickedAround, zone())) },
                 monthToDate = runningTotal(Insights.dailyNetSpend(inMonth, month.atDay(1), days, zone())),
+                safe = book.safeToSpend(records, today, zone()).overall,
                 alerts = alerts,
                 week = Insights.weekRecap(records, today, zone()),
                 recent = recent,

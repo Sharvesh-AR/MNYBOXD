@@ -382,9 +382,14 @@ fun SettingsScreen(
             if (s != null) {
                 val created = Instant.ofEpochMilli(s.createdAt).atZone(ZoneId.systemDefault())
                 Text(
-                    "Backup from ${created.format(Formats.dateTime)}\n${s.accounts} accounts · ${s.transactions} transactions · ${s.categories} categories · ${s.budgets} budgets",
+                    "Backup from ${created.format(Formats.dateTime)}\n${s.accounts} accounts · ${s.transactions} transactions · ${s.categories} categories · ${s.budgets} budgets" +
+                        (s.goals?.let { " · $it savings goals" } ?: ""),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (s.goals == null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text("This backup has no savings goals, so the goals on this phone are kept.", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
+                }
                 Spacer(Modifier.height(Space.md))
             }
             Text(

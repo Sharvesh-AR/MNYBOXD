@@ -12,7 +12,10 @@ import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.repo.AccountInput
 import io.github.sharveshar.mnyboxd.data.repo.SaveResult
+import io.github.sharveshar.mnyboxd.data.repo.SubscriptionInput
+import io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository
 import io.github.sharveshar.mnyboxd.data.repo.WriteResult
+import io.github.sharveshar.mnyboxd.domain.model.BillingFrequency
 import io.github.sharveshar.mnyboxd.data.testDatabase
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionDraft
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
@@ -70,8 +73,8 @@ class EntryViewModelTest {
         db.close()
     }
 
-    private fun handle(editId: Long = 0, refundOf: Long = 0, type: String = "EXPENSE") = SavedStateHandle(
-        mapOf("editId" to editId, "refundOf" to refundOf, "startVoice" to false, "type" to type, "accountId" to 0L, "origin" to ""),
+    private fun handle(editId: Long = 0, refundOf: Long = 0, type: String = "EXPENSE", subscriptionPayment: Long = 0) = SavedStateHandle(
+        mapOf("editId" to editId, "refundOf" to refundOf, "startVoice" to false, "type" to type, "accountId" to 0L, "origin" to "", "subscriptionPayment" to subscriptionPayment),
     )
 
     /** Waits for the ViewModel's initial load (Room + DataStore run on background threads). */
@@ -186,5 +189,36 @@ class EntryViewModelTest {
         val names = vm.state.value.categories.map { it.name }
         assertTrue("Salary" in names)
         assertTrue("Food & Dining" !in names)
+    }
+
+    @Test fun `a paid subscription opens filled in, and its expense can only be saved once`() {
+        val entertainment = runBlocking { db.categoryDao().getAll() }.first { it.key == "entertainment" }.id
+        val today = java.time.LocalDate.now()
+        val (subscriptionId, paymentId) = runBlocking {
+            val subs = repos.subscriptions
+            val id = (subs.create(SubscriptionInput("Netflix", 649_00, BillingFrequency.MONTHLY, today, entertainment, cc)) as WriteResult.Ok).id
+            id to (subs.markPaid(id, today, 649_00) as WriteResult.Ok).id
+        }
+        // Two forms opened for the same payment (a double tap, or the screen opened twice).
+        val a = newVm(handle(subscriptionPayment = paymentId)).awaitReady()
+        val b = newVm(handle(subscriptionPayment = paymentId)).awaitReady()
+        val f = a.state.value.form
+        assertEquals(TransactionType.EXPENSE, f.type)
+        assertEquals("649", f.amountText)
+        assertEquals(cc, f.accountId)
+        assertEquals(entertainment, f.categoryId)
+        assertEquals("Netflix", f.note)
+        assertEquals(SubscriptionRepository.expenseRef(paymentId), f.clientRef)
+        assertTrue("nothing saved until the user taps Save", runBlocking { db.transactionDao().getAll() }.isEmpty())
+
+        a.saveAndAwait()
+        b.saveAndAwait()
+        val t = runBlocking { db.transactionDao().getAll() }.single()
+        assertEquals(649_00L, t.amountPaise)
+        assertEquals(t.id, runBlocking { repos.subscriptions.observePayments(subscriptionId).first() }.single().expenseId)
+
+        // Opening it again once recorded shows the form can't be used.
+        val c = newVm(handle(subscriptionPayment = paymentId))
+        runBlocking { withTimeout(5_000) { while (!c.state.value.loadFailed) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) } } }
     }
 }

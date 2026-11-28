@@ -68,6 +68,12 @@ import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
 import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.components.AmountField
+import io.github.sharveshar.mnyboxd.ui.goals.GoalsEntryRow
+import io.github.sharveshar.mnyboxd.ui.loans.LoansEntryRow
+import io.github.sharveshar.mnyboxd.ui.loans.LoansSummary
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionsEntryRow
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionsSummary
+import io.github.sharveshar.mnyboxd.ui.goals.GoalsSummary
 import io.github.sharveshar.mnyboxd.ui.components.BudgetBar
 import io.github.sharveshar.mnyboxd.ui.components.BudgetStrip
 import io.github.sharveshar.mnyboxd.ui.components.CategoryIcons
@@ -242,7 +248,18 @@ private data class EditTarget(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BudgetsScreen(viewModel: BudgetsViewModel, contentPadding: PaddingValues) {
+fun BudgetsScreen(
+    viewModel: BudgetsViewModel,
+    contentPadding: PaddingValues,
+    goals: GoalsSummary = GoalsSummary(),
+    onGoals: (() -> Unit)? = null,
+    safe: SafeToSpendReport? = null,
+    onSafeToSpend: (() -> Unit)? = null,
+    subscriptions: SubscriptionsSummary = SubscriptionsSummary(),
+    onSubscriptions: (() -> Unit)? = null,
+    loans: LoansSummary = LoansSummary(),
+    onLoans: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var target by remember { mutableStateOf<EditTarget?>(null) }
     var shown by remember { mutableStateOf(false) }
@@ -278,6 +295,12 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, contentPadding: PaddingValues) {
                 )
             }
         }
+        // Safe to spend is about today, so it's shown with the month we're in.
+        if (onSafeToSpend != null && state.isCurrentMonth && !state.loading) {
+            item(key = "safe") {
+                SafeToSpendEntryRow(safe?.overall, onSafeToSpend, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
+            }
+        }
         item(key = "cat-h") {
             Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("By category", Modifier.weight(1f))
@@ -299,6 +322,21 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, contentPadding: PaddingValues) {
             val anchor = rememberOriginAnchor()
             CategoryBudgetRow(b, state.month, Modifier.animateItem().originAnchor(anchor)) {
                 open(EditTarget(b.category.id, b.view.limitPaise, false, anchor, b.view.period, b.custom, b.usualPaise, b.usualPeriod))
+            }
+        }
+        if (onGoals != null) {
+            item(key = "goals") {
+                GoalsEntryRow(goals, onGoals, Modifier.padding(horizontal = Space.gutter, vertical = Space.md))
+            }
+        }
+        if (onSubscriptions != null) {
+            item(key = "subscriptions") {
+                SubscriptionsEntryRow(subscriptions, onSubscriptions, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
+            }
+        }
+        if (onLoans != null) {
+            item(key = "loans") {
+                LoansEntryRow(loans, onLoans, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
             }
         }
         if (state.unbudgeted.isNotEmpty()) {

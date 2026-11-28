@@ -69,3 +69,50 @@ enum class BudgetPeriod(val label: String, val unit: String) {
     WEEKLY("Weekly", "week"),
     MONTHLY("Monthly", "month"),
 }
+
+/**
+ * Where a savings goal stands. Stored by [name] in the database and in backups; never rename
+ * constants. Archiving is separate (a flag), so a goal comes back from the archive as it was.
+ */
+enum class GoalStatus(val label: String) {
+    ACTIVE("Active"),
+    PAUSED("Paused"),
+    COMPLETED("Completed"),
+}
+
+/** Money put into a goal, or taken back out of it. Stored by [name]; never rename constants. */
+enum class ContributionKind(val label: String) {
+    DEPOSIT("Added"),
+    WITHDRAWAL("Withdrawn"),
+}
+
+/**
+ * How often a subscription is billed, and how many bills that makes in a year. A week is counted
+ * as 52 to the year. Stored by [name] in the database and in backups; never rename constants.
+ */
+enum class BillingFrequency(val label: String, val perYear: Int, val months: Long) {
+    WEEKLY("Weekly", 52, 0),
+    MONTHLY("Monthly", 12, 1),
+    QUARTERLY("Quarterly", 4, 3),
+    HALF_YEARLY("Half-yearly", 2, 6),
+    YEARLY("Yearly", 1, 12),
+}
+
+/**
+ * Where a subscription stands. Only [ACTIVE] ones have payments due, count towards the totals and
+ * get reminders. Stored by [name]; never rename constants.
+ */
+enum class SubscriptionStatus(val label: String) {
+    ACTIVE("Active"),
+    PAUSED("Paused"),
+    CANCELLED("Cancelled"),
+}
+
+/**
+ * Which way money went: lent to someone (they owe the user) or borrowed from someone (the user
+ * owes them). Stored by [name] in the database and in backups; never rename constants.
+ */
+enum class LoanKind(val label: String) {
+    LENT("Lent"),
+    BORROWED("Borrowed"),
+}

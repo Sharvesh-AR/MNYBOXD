@@ -114,6 +114,23 @@ builds (`ScreenshotTest`).</sub>
   day for the rest of the month. A monthly limit can apply *Every month* or *Only this month*:
   give a festival month, a trip or a tight month its own amount, and every other month keeps the
   usual one. Months ahead can be planned too; *Use usual* undoes it.
+* **Safe to spend** (Home's budget card, and *Budgets*): what you can spend each day for the rest
+  of your overall budget's week or month: what's left divided by the days left, today included,
+  rounded down to the rupee. A details screen shows every step. Only expenses count (refunds
+  take back what they refund); income, transfers and account balances never do. Without an
+  overall budget it says so instead of guessing.
+* **Savings goals** (*Budgets → Savings goals*): save up for a phone, a trip or a rainy day. Add
+  or withdraw money as you set it aside, with a target date and the monthly pace to reach it.
+  Goal money is set aside on paper and never moves money between your accounts.
+* **Subscriptions** (*Budgets → Subscriptions*): Netflix, phone plans, internet and other bills,
+  weekly to yearly, with what's due in the next 30 days and the total per month and per year
+  (each converted by how often it's billed). *Mark as paid* keeps a payment history and can open
+  Quick Add filled in, so the expense is recorded once, only when you save it. Optional
+  reminders at 9 AM, on the day or 1, 3 or 7 days before.
+* **Lent & borrowed** (*Budgets → Lent & borrowed*): money you lend or borrow, with partial
+  repayments, what's still owed, due dates, search and filters. It's never income or spending.
+  Pick an account and each movement is booked as a transfer to a *Lent & borrowed* account, so
+  your balance stays right and net worth counts what you're owed.
 * **Insights**: swipeable **weekly and monthly recaps** at the top (total spent and how it
   compares with the same days of the week or month before, a bar for each day, your top
   category, biggest expense, busiest day and no-spend days); then monthly
@@ -343,7 +360,7 @@ Details and limitations: [`SECURITY.md`](SECURITY.md). Latest review:
 ## Roadmap
 
 * Biometric / PIN app lock
-* Recurring transactions and bill reminders (local notifications)
+* Recurring transactions
 * Custom date range filter and export ranges
 * Multiple currencies
 * Translations (strings are currently English-only)

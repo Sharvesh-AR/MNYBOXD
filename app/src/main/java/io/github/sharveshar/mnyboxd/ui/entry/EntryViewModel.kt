@@ -202,6 +202,31 @@ class EntryViewModel(
                 )
                 loadRefundInfo(original.id)
             }
+            // A subscription payment the user marked as paid: their expense, filled in from it. The
+            // payment's own key as client_ref means it can only ever be saved once.
+            route.subscriptionPayment > 0 -> {
+                val e = repos.subscriptions.expenseFor(route.subscriptionPayment)
+                if (e == null) { loadFailed.value = true; return }
+                val active = accounts.filter { !it.archived }
+                val account = active.firstOrNull { it.id == e.accountId }
+                    ?: active.firstOrNull { it.id == p.lastAccountId }
+                    ?: active.firstOrNull { it.type.isBank }
+                    ?: active.firstOrNull()
+                val category = categoriesFlow.first().firstOrNull { it.id == e.categoryId && it.kind == CategoryKind.EXPENSE && !it.archived }
+                val zone = java.time.ZoneId.systemDefault()
+                val today = java.time.LocalDate.now(zone)
+                f = f.copy(
+                    type = TransactionType.EXPENSE,
+                    amountText = AmountInput.fromPaise(e.amountPaise).text,
+                    categoryId = category?.id,
+                    accountId = account?.id,
+                    note = e.name.take(TransactionRules.MAX_DESCRIPTION),
+                    // Paid today keeps the time; another day is booked at noon.
+                    occurredAt = if (e.paidOn == today) clock() else e.paidOn.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+                    clientRef = e.clientRef,
+                )
+                f = withChannelFor(f, account?.type, p.lastChannel, p.lastProvider)
+            }
             else -> {
                 val type = runCatching { TransactionType.valueOf(route.type) }.getOrDefault(TransactionType.EXPENSE)
                     .takeIf { it != TransactionType.REFUND } ?: TransactionType.EXPENSE

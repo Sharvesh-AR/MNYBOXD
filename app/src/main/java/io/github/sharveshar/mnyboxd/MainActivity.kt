@@ -47,6 +47,7 @@ sealed interface LaunchRequest {
     data object Voice : LaunchRequest
     data class Open(val tab: AppTab) : LaunchRequest
     data class OpenAccount(val id: Long) : LaunchRequest
+    data class OpenSubscription(val id: Long) : LaunchRequest
 }
 
 class MainActivity : ComponentActivity() {
@@ -100,8 +101,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Accepts only our own fixed actions. Data is ignored, and the single extra read (an account
-     * id for ACTION_OPEN_ACCOUNT) must be a positive number; anything else falls back to the
+     * Accepts only our own fixed actions. Data is ignored, and the only extras read (an account
+     * id for ACTION_OPEN_ACCOUNT, a subscription id for ACTION_OPEN_SUBSCRIPTION) must be positive numbers; anything else falls back to the
      * Accounts tab. At most this opens one of MNYBOXD's own screens.
      */
     private fun handleIntent(intent: Intent?) {
@@ -114,6 +115,9 @@ class MainActivity : ComponentActivity() {
             ACTION_OPEN_INSIGHTS -> LaunchRequest.Open(AppTab.INSIGHTS)
             ACTION_OPEN_ACCOUNT -> runCatching { intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L) }.getOrDefault(0L)
                 .let { id -> if (id > 0) LaunchRequest.OpenAccount(id) else LaunchRequest.Open(AppTab.ACCOUNTS) }
+            // A subscription reminder: that subscription's page, or Budgets if the id is no good.
+            ACTION_OPEN_SUBSCRIPTION -> runCatching { intent.getLongExtra(EXTRA_SUBSCRIPTION_ID, 0L) }.getOrDefault(0L)
+                .let { id -> if (id > 0) LaunchRequest.OpenSubscription(id) else LaunchRequest.Open(AppTab.BUDGETS) }
             else -> null
         } ?: return
         launchRequests.trySend(request)
@@ -158,6 +162,8 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_ACCOUNTS = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNTS"
         const val ACTION_OPEN_INSIGHTS = "${StableNames.PACKAGE_ID}.action.OPEN_INSIGHTS"
         const val ACTION_OPEN_ACCOUNT = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNT"
+        const val ACTION_OPEN_SUBSCRIPTION = "${StableNames.PACKAGE_ID}.action.OPEN_SUBSCRIPTION"
+        const val EXTRA_SUBSCRIPTION_ID = "subscription_id"
         const val EXTRA_ACCOUNT_ID = "account_id"
         const val SHORTCUT_ADD = "quick_add"
         const val SHORTCUT_VOICE = "voice_add"

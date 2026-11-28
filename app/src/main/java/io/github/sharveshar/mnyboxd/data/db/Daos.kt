@@ -284,6 +284,219 @@ interface BudgetDao {
     suspend fun deleteOverrideById(id: Long)
 }
 
+/** A goal with what's saved in it: deposits minus withdrawals, summed exactly in SQL. */
+data class GoalWithSaved(
+    @Embedded val goal: SavingsGoalEntity,
+    @ColumnInfo(name = "saved_paise") val savedPaise: Long,
+)
+
+private const val GOAL_SELECT = """
+    SELECT g.*, COALESCE((SELECT SUM(CASE WHEN c.kind = 'DEPOSIT' THEN c.amount_paise ELSE -c.amount_paise END)
+                          FROM goal_contributions c WHERE c.goal_id = g.id), 0) AS saved_paise
+    FROM savings_goals g
+"""
+
+@Dao
+interface GoalDao {
+    @Query("$GOAL_SELECT ORDER BY g.is_archived, g.sort_order, g.id")
+    fun observeAll(): Flow<List<GoalWithSaved>>
+
+    @Query("$GOAL_SELECT WHERE g.id = :id")
+    fun observe(id: Long): Flow<GoalWithSaved?>
+
+    @Query("SELECT * FROM savings_goals WHERE id = :id")
+    suspend fun getById(id: Long): SavingsGoalEntity?
+
+    @Query("SELECT * FROM savings_goals ORDER BY id")
+    suspend fun getAll(): List<SavingsGoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(goal: SavingsGoalEntity): Long
+
+    @Update
+    suspend fun update(goal: SavingsGoalEntity)
+
+    /** Its contributions go with it (ON DELETE CASCADE). */
+    @Query("DELETE FROM savings_goals WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("SELECT COALESCE(MAX(sort_order), 0) FROM savings_goals")
+    suspend fun maxSortOrder(): Int
+
+    @Query("SELECT COALESCE(SUM(CASE WHEN kind = 'DEPOSIT' THEN amount_paise ELSE -amount_paise END), 0) FROM goal_contributions WHERE goal_id = :goalId")
+    suspend fun savedPaise(goalId: Long): Long
+
+    @Query("SELECT * FROM goal_contributions WHERE goal_id = :goalId ORDER BY occurred_at DESC, id DESC")
+    fun observeContributions(goalId: Long): Flow<List<GoalContributionEntity>>
+
+    @Query("SELECT * FROM goal_contributions WHERE id = :id")
+    suspend fun getContribution(id: Long): GoalContributionEntity?
+
+    @Query("SELECT * FROM goal_contributions ORDER BY id")
+    suspend fun getAllContributions(): List<GoalContributionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertContribution(contribution: GoalContributionEntity): Long
+
+    @Query("DELETE FROM goal_contributions WHERE id = :id")
+    suspend fun deleteContribution(id: Long): Int
+}
+
+/** A subscription with the names it shows: its category and account, when they still exist. */
+data class SubscriptionRow(
+    @Embedded val subscription: SubscriptionEntity,
+    @ColumnInfo(name = "category_name") val categoryName: String?,
+    @ColumnInfo(name = "category_icon") val categoryIcon: String?,
+    @ColumnInfo(name = "category_color") val categoryColor: Int?,
+    @ColumnInfo(name = "account_name") val accountName: String?,
+)
+
+/** A payment with the expense recorded for it, if any (found by its client_ref; see SubscriptionRepository.expenseRef). */
+data class SubscriptionPaymentRow(
+    @Embedded val payment: SubscriptionPaymentEntity,
+    @ColumnInfo(name = "expense_id") val expenseId: Long?,
+    @ColumnInfo(name = "expense_amount_paise") val expenseAmountPaise: Long?,
+)
+
+private const val SUBSCRIPTION_SELECT = """
+    SELECT s.*, c.name AS category_name, c.icon_key AS category_icon, c.color_index AS category_color, a.name AS account_name
+    FROM subscriptions s
+    LEFT JOIN categories c ON c.id = s.category_id
+    LEFT JOIN accounts a ON a.id = s.account_id
+"""
+
+private const val PAYMENT_SELECT = """
+    SELECT p.*, t.id AS expense_id, t.amount_paise AS expense_amount_paise
+    FROM subscription_payments p
+    LEFT JOIN transactions t ON t.client_ref = 'subscription-payment:' || p.id
+"""
+
+@Dao
+interface SubscriptionDao {
+    @Query("$SUBSCRIPTION_SELECT ORDER BY s.next_due, s.name COLLATE NOCASE, s.id")
+    fun observeAll(): Flow<List<SubscriptionRow>>
+
+    @Query("$SUBSCRIPTION_SELECT WHERE s.id = :id")
+    fun observe(id: Long): Flow<SubscriptionRow?>
+
+    @Query("SELECT * FROM subscriptions ORDER BY id")
+    suspend fun getAll(): List<SubscriptionEntity>
+
+    @Query("SELECT * FROM subscriptions WHERE id = :id")
+    suspend fun getById(id: Long): SubscriptionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(subscription: SubscriptionEntity): Long
+
+    @Update
+    suspend fun update(subscription: SubscriptionEntity)
+
+    /** Its payment history goes with it (ON DELETE CASCADE). Transactions are never touched. */
+    @Query("DELETE FROM subscriptions WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("UPDATE subscriptions SET reminded_for = :due WHERE id = :id AND next_due = :due")
+    suspend fun markReminded(id: Long, due: String): Int
+
+    @Query("$PAYMENT_SELECT WHERE p.subscription_id = :subscriptionId ORDER BY p.due_date DESC, p.id DESC")
+    fun observePayments(subscriptionId: Long): Flow<List<SubscriptionPaymentRow>>
+
+    @Query("$PAYMENT_SELECT WHERE p.id = :id")
+    suspend fun getPaymentRow(id: Long): SubscriptionPaymentRow?
+
+    @Query("SELECT * FROM subscription_payments WHERE subscription_id = :subscriptionId AND due_date = :dueDate")
+    suspend fun findPayment(subscriptionId: Long, dueDate: String): SubscriptionPaymentEntity?
+
+    @Query("SELECT MAX(due_date) FROM subscription_payments WHERE subscription_id = :subscriptionId")
+    suspend fun latestPaidDue(subscriptionId: Long): String?
+
+    @Query("SELECT * FROM subscription_payments ORDER BY id")
+    suspend fun getAllPayments(): List<SubscriptionPaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPayment(payment: SubscriptionPaymentEntity): Long
+
+    @Query("DELETE FROM subscription_payments WHERE id = :id")
+    suspend fun deletePayment(id: Long): Int
+}
+
+/** A loan with what's been repaid, summed exactly in SQL, and the name of its account if it still exists. */
+data class LoanRow(
+    @Embedded val loan: LoanEntity,
+    @ColumnInfo(name = "repaid_paise") val repaidPaise: Long,
+    @ColumnInfo(name = "repayment_count") val repaymentCount: Int,
+    @ColumnInfo(name = "account_name") val accountName: String?,
+)
+
+/** A repayment with the name of its account, if it still exists. */
+data class LoanRepaymentRow(
+    @Embedded val repayment: LoanRepaymentEntity,
+    @ColumnInfo(name = "account_name") val accountName: String?,
+)
+
+private const val LOAN_SELECT = """
+    SELECT l.*,
+           COALESCE((SELECT SUM(r.amount_paise) FROM loan_repayments r WHERE r.loan_id = l.id), 0) AS repaid_paise,
+           (SELECT COUNT(*) FROM loan_repayments r WHERE r.loan_id = l.id) AS repayment_count,
+           a.name AS account_name
+    FROM loans l
+    LEFT JOIN accounts a ON a.id = l.account_id
+"""
+
+@Dao
+interface LoanDao {
+    @Query("$LOAN_SELECT ORDER BY l.date DESC, l.id DESC")
+    fun observeAll(): Flow<List<LoanRow>>
+
+    @Query("$LOAN_SELECT WHERE l.id = :id")
+    fun observe(id: Long): Flow<LoanRow?>
+
+    @Query("$LOAN_SELECT WHERE l.id = :id")
+    suspend fun getRow(id: Long): LoanRow?
+
+    @Query("SELECT * FROM loans ORDER BY id")
+    suspend fun getAll(): List<LoanEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(loan: LoanEntity): Long
+
+    @Update
+    suspend fun update(loan: LoanEntity)
+
+    /** Repayments go with it (ON DELETE CASCADE). */
+    @Query("DELETE FROM loans WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query(
+        """
+        SELECT r.*, a.name AS account_name FROM loan_repayments r LEFT JOIN accounts a ON a.id = r.account_id
+        WHERE r.loan_id = :loanId ORDER BY r.date DESC, r.id DESC
+        """,
+    )
+    fun observeRepayments(loanId: Long): Flow<List<LoanRepaymentRow>>
+
+    @Query("SELECT * FROM loan_repayments WHERE loan_id = :loanId ORDER BY id")
+    suspend fun getRepayments(loanId: Long): List<LoanRepaymentEntity>
+
+    @Query("SELECT * FROM loan_repayments WHERE id = :id")
+    suspend fun getRepayment(id: Long): LoanRepaymentEntity?
+
+    @Query("SELECT * FROM loan_repayments ORDER BY id")
+    suspend fun getAllRepayments(): List<LoanRepaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertRepayment(repayment: LoanRepaymentEntity): Long
+
+    @Query("DELETE FROM loan_repayments WHERE id = :id")
+    suspend fun deleteRepayment(id: Long): Int
+
+    @Query("SELECT * FROM loan_ledger WHERE id = 1")
+    suspend fun ledger(): LoanLedgerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setLedger(ledger: LoanLedgerEntity)
+}
+
 /** Bulk operations used only by backup restore, always inside a single transaction. */
 @Dao
 interface MaintenanceDao {
@@ -322,4 +535,40 @@ interface MaintenanceDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBudgetOverrides(items: List<BudgetOverrideEntity>)
+
+    /** Contributions go with their goals (ON DELETE CASCADE). */
+    @Query("DELETE FROM savings_goals")
+    suspend fun deleteGoals()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGoals(items: List<SavingsGoalEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGoalContributions(items: List<GoalContributionEntity>)
+
+    /** Payments go with their subscriptions (ON DELETE CASCADE). */
+    @Query("DELETE FROM subscriptions")
+    suspend fun deleteSubscriptions()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSubscriptions(items: List<SubscriptionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSubscriptionPayments(items: List<SubscriptionPaymentEntity>)
+
+    /** Repayments go with their loans (ON DELETE CASCADE). */
+    @Query("DELETE FROM loans")
+    suspend fun deleteLoans()
+
+    @Query("DELETE FROM loan_ledger")
+    suspend fun deleteLoanLedger()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLoans(items: List<LoanEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLoanRepayments(items: List<LoanRepaymentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLoanLedger(item: LoanLedgerEntity)
 }

@@ -24,6 +24,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -158,6 +159,192 @@ class BackupTest {
         assertTrue(decoded.budgets.all { it.period == "MONTHLY" })
         assertTrue(BackupValidator.validate(decoded) is BackupValidation.Valid)
         assertEquals(2, good.budgetOverrides.size)
+    }
+
+    @Test fun `savings goals and their history are backed up, restored and validated`() = runTest {
+        val (source, _) = populated()
+        val goals = io.github.sharveshar.mnyboxd.data.repo.GoalRepository(source) { now }
+        val bike = (goals.create(io.github.sharveshar.mnyboxd.data.repo.GoalInput("New Bike", 1_50_000_00, "Classic", "bike", java.time.LocalDate.of(2027, 12, 31)), 10_000_00) as WriteResult.Ok).id
+        val a = (goals.addContribution(bike, io.github.sharveshar.mnyboxd.domain.model.ContributionKind.DEPOSIT, 5_000_00) as WriteResult.Ok).id
+        goals.addContribution(bike, io.github.sharveshar.mnyboxd.domain.model.ContributionKind.WITHDRAWAL, 12_000_00)
+        goals.addContribution(bike, io.github.sharveshar.mnyboxd.domain.model.ContributionKind.DEPOSIT, 20_000_00)
+        // The deposit made before the withdrawal is deleted: replaying by id would overdraw, so restore must not.
+        assertTrue(goals.deleteContribution(a) is WriteResult.Ok)
+        val phone = (goals.create(io.github.sharveshar.mnyboxd.data.repo.GoalInput("iPhone", 80_000_00)) as WriteResult.Ok).id
+        goals.setArchived(phone, true)
+        val snapshot = BackupRepository(source) { now }.snapshot()
+        assertEquals(2, snapshot.goals?.size)
+        val decoded = BackupCodec.decrypt(BackupCodec.encrypt(snapshot, password, fastIterations), password)
+        assertEquals(snapshot, decoded)
+        val valid = BackupValidator.validate(decoded) as BackupValidation.Valid
+        assertEquals(2, valid.summary.goals)
+
+        val target = testDatabase()
+        val targetGoals = io.github.sharveshar.mnyboxd.data.repo.GoalRepository(target) { now }
+        targetGoals.create(io.github.sharveshar.mnyboxd.data.repo.GoalInput("Replaced", 100))
+        BackupRepository(target).restore(valid)
+        val restored = target.goalDao().observeAll().first()
+        assertEquals(listOf("New Bike", "iPhone"), restored.map { it.goal.name })
+        assertEquals(18_000_00, restored.first { it.goal.id == bike }.savedPaise)
+        assertTrue(restored.first { it.goal.id == phone }.goal.archived)
+        assertEquals(source.goalDao().getAllContributions(), target.goalDao().getAllContributions())
+
+        // A backup without goals (made before 2.11) leaves the phone's goals alone.
+        val old = decoded.copy(goals = null, goalContributions = null)
+        BackupRepository(target).restore(BackupValidator.validate(old) as BackupValidation.Valid)
+        assertEquals(2, target.goalDao().getAll().size)
+        // Reset removes them with everything else.
+        BackupRepository(target).resetToDefaults(now)
+        assertTrue(target.goalDao().getAll().isEmpty())
+        assertTrue(target.goalDao().getAllContributions().isEmpty())
+
+        fun invalid(s: io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot) =
+            assertTrue("should be invalid", BackupValidator.validate(s) is BackupValidation.Invalid)
+        invalid(snapshot.copy(goals = snapshot.goals!!.map { it.copy(targetPaise = 0) }))
+        invalid(snapshot.copy(goals = snapshot.goals!!.map { it.copy(status = "WON") }))
+        invalid(snapshot.copy(goals = snapshot.goals!!.map { it.copy(targetDate = "2027-02-30") }))
+        invalid(snapshot.copy(goals = snapshot.goals!!.map { it.copy(name = "") }))
+        invalid(snapshot.copy(goals = snapshot.goals!! + snapshot.goals!!.first()))
+        invalid(snapshot.copy(goalContributions = snapshot.goalContributions!!.map { it.copy(amountPaise = -1) }))
+        invalid(snapshot.copy(goalContributions = snapshot.goalContributions!!.map { it.copy(goalId = 999) }))
+        invalid(snapshot.copy(goalContributions = snapshot.goalContributions!!.map { it.copy(kind = "WITHDRAWAL") }))
+        invalid(snapshot.copy(goals = null))
+        source.close()
+        target.close()
+    }
+
+    @Test fun `subscriptions and their payments are backed up, restored and validated`() = runTest {
+        val (source, bank) = populated()
+        val subs = io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository(source, { now }, { ZoneId.of("UTC") })
+        val bills = source.categoryDao().getAll().first { it.key == "bills" }.id
+        val tv = (subs.create(io.github.sharveshar.mnyboxd.data.repo.SubscriptionInput("Netflix", 649_00, io.github.sharveshar.mnyboxd.domain.model.BillingFrequency.MONTHLY, java.time.LocalDate.of(2025, 10, 31), bills, bank, "4K", 1)) as WriteResult.Ok).id
+        val paid = (subs.markPaid(tv, java.time.LocalDate.of(2025, 10, 9), 649_00) as WriteResult.Ok).id
+        val e = subs.expenseFor(paid)!!
+        TransactionRepository(source, { ZoneId.of("UTC") }, { now }).save(TransactionDraft(TransactionType.EXPENSE, e.amountPaise, bank, null, bills, null, null, null, e.name, now), e.clientRef)
+        val gym = (subs.create(io.github.sharveshar.mnyboxd.data.repo.SubscriptionInput("Gym", 12_000_00, io.github.sharveshar.mnyboxd.domain.model.BillingFrequency.YEARLY, java.time.LocalDate.of(2026, 1, 1), bills)) as WriteResult.Ok).id
+        subs.setStatus(gym, io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus.PAUSED)
+
+        val snapshot = BackupRepository(source) { now }.snapshot()
+        assertEquals(2, snapshot.subscriptions?.size)
+        val decoded = BackupCodec.decrypt(BackupCodec.encrypt(snapshot, password, fastIterations), password)
+        assertEquals(snapshot, decoded)
+        val valid = BackupValidator.validate(decoded) as BackupValidation.Valid
+
+        val target = testDatabase()
+        io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository(target).create(
+            io.github.sharveshar.mnyboxd.data.repo.SubscriptionInput("Replaced", 100, io.github.sharveshar.mnyboxd.domain.model.BillingFrequency.WEEKLY, java.time.LocalDate.of(2026, 1, 1), 1),
+        )
+        BackupRepository(target).restore(valid)
+        assertEquals(source.subscriptionDao().getAll(), target.subscriptionDao().getAll())
+        assertEquals(source.subscriptionDao().getAllPayments(), target.subscriptionDao().getAllPayments())
+        // The restored payment still knows its restored expense.
+        assertEquals(1, target.subscriptionDao().observePayments(tv).first().count { it.expenseId != null })
+        assertEquals("HDFC", target.subscriptionDao().observe(tv).first()!!.accountName)
+
+        // A backup without subscriptions (made before them) leaves the phone's alone, links included.
+        BackupRepository(target).restore(BackupValidator.validate(decoded.copy(subscriptions = null, subscriptionPayments = null)) as BackupValidation.Valid)
+        assertEquals(2, target.subscriptionDao().getAll().size)
+        assertEquals("Bills & Utilities", target.subscriptionDao().observe(tv).first()!!.categoryName)
+        // Reset removes them with everything else.
+        BackupRepository(target).resetToDefaults(now)
+        assertTrue(target.subscriptionDao().getAll().isEmpty())
+        assertTrue(target.subscriptionDao().getAllPayments().isEmpty())
+
+        fun invalid(s: io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot) =
+            assertTrue("should be invalid", BackupValidator.validate(s) is BackupValidation.Invalid)
+        val list = snapshot.subscriptions!!
+        val pays = snapshot.subscriptionPayments!!
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(amountPaise = 0) }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(frequency = "DAILY") }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(status = "GONE") }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(nextDue = "2027-02-30") }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(billingDay = 32) }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(remindDaysBefore = 2) }))
+        invalid(snapshot.copy(subscriptions = list.map { it.copy(name = "") }))
+        invalid(snapshot.copy(subscriptions = list + list.first()))
+        invalid(snapshot.copy(subscriptionPayments = pays.map { it.copy(subscriptionId = 999) }))
+        invalid(snapshot.copy(subscriptionPayments = pays + pays.first().copy(id = 99)))
+        invalid(snapshot.copy(subscriptionPayments = pays.map { it.copy(paidOn = "yesterday") }))
+        invalid(snapshot.copy(subscriptions = null))
+        source.close()
+        target.close()
+    }
+
+    @Test fun `backups without subscriptions stay readable by earlier versions`() = runTest {
+        val (db, _) = populated()
+        val text = BackupCodec.json.encodeToString(io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot.serializer(), BackupRepository(db) { now }.snapshot())
+        assertTrue("no subscription keys when there are none", !text.contains("subscription"))
+        db.close()
+    }
+
+    @Test fun `lent and borrowed money is backed up and restored with its transfers and balances`() = runTest {
+        val (source, bank) = populated()
+        val loans = io.github.sharveshar.mnyboxd.data.repo.LoanRepository(source, { now }, { ZoneId.of("UTC") })
+        val day = java.time.LocalDate.of(2025, 10, 1)
+        val rahul = (loans.create(io.github.sharveshar.mnyboxd.data.repo.LoanInput(io.github.sharveshar.mnyboxd.domain.model.LoanKind.LENT, "Rahul", 10_000_00, day, day.plusDays(30), "Bike repair", bank)) as WriteResult.Ok).id
+        loans.addRepayment(rahul, 2_000_00, day.plusDays(2), bank, "UPI")
+        loans.addRepayment(rahul, 3_000_00, day.plusDays(4), null)
+        loans.create(io.github.sharveshar.mnyboxd.data.repo.LoanInput(io.github.sharveshar.mnyboxd.domain.model.LoanKind.BORROWED, "Priya", 500_00, day))
+        val before = balances(source)
+
+        val snapshot = BackupRepository(source) { now }.snapshot()
+        assertEquals(2, snapshot.loans?.size)
+        assertEquals(2, snapshot.loanRepayments?.size)
+        val decoded = BackupCodec.decrypt(BackupCodec.encrypt(snapshot, password, fastIterations), password)
+        assertEquals(snapshot, decoded)
+        val valid = BackupValidator.validate(decoded) as BackupValidation.Valid
+
+        val target = testDatabase()
+        BackupRepository(target).restore(valid)
+        assertEquals(source.loanDao().getAll(), target.loanDao().getAll())
+        assertEquals(source.loanDao().getAllRepayments(), target.loanDao().getAllRepayments())
+        assertEquals(before, balances(target))
+        assertEquals(5_000_00L, target.loanDao().getRow(rahul)!!.let { it.loan.amountPaise - it.repaidPaise })
+        // The restored ledger account is used again, not a second one made.
+        val targetLoans = io.github.sharveshar.mnyboxd.data.repo.LoanRepository(target, { now }, { ZoneId.of("UTC") })
+        assertEquals(source.loanDao().ledger(), target.loanDao().ledger())
+        targetLoans.addRepayment(rahul, 1_000_00, day.plusDays(5), bank)
+        assertEquals(1, target.accountDao().getAll().count { it.name == io.github.sharveshar.mnyboxd.data.repo.LoanRepository.LEDGER_NAME })
+
+        // A backup made before lent and borrowed money keeps the phone's records but never points at a wrong ledger.
+        BackupRepository(target).restore(BackupValidator.validate(decoded.copy(loans = null, loanRepayments = null, loanLedgerAccountId = null)) as BackupValidation.Valid)
+        assertEquals(2, target.loanDao().getAll().size)
+        assertNull(target.loanDao().ledger())
+        // Reset removes them with everything else.
+        BackupRepository(target).resetToDefaults(now)
+        assertTrue(target.loanDao().getAll().isEmpty())
+        assertTrue(target.loanDao().getAllRepayments().isEmpty())
+
+        fun invalid(s: io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot) =
+            assertTrue("should be invalid", BackupValidator.validate(s) is BackupValidation.Invalid)
+        val list = snapshot.loans!!
+        val reps = snapshot.loanRepayments!!
+        invalid(snapshot.copy(loans = list.map { it.copy(amountPaise = 0) }))
+        invalid(snapshot.copy(loans = list.map { it.copy(kind = "GIFT") }))
+        invalid(snapshot.copy(loans = list.map { it.copy(person = " ") }))
+        invalid(snapshot.copy(loans = list.map { it.copy(date = "2025-13-01") }))
+        invalid(snapshot.copy(loans = list + list.first()))
+        invalid(snapshot.copy(loanRepayments = reps.map { it.copy(loanId = 999) }))
+        invalid(snapshot.copy(loanRepayments = reps + reps.first().copy(id = 99, amountPaise = 6_000_00)))
+        invalid(snapshot.copy(loanRepayments = reps.map { it.copy(amountPaise = -1) }))
+        invalid(snapshot.copy(loanLedgerAccountId = 999))
+        invalid(snapshot.copy(loans = null))
+        source.close()
+        target.close()
+    }
+
+    @Test fun `backups without lent and borrowed money stay readable by earlier versions`() = runTest {
+        val (db, _) = populated()
+        val text = BackupCodec.json.encodeToString(io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot.serializer(), BackupRepository(db) { now }.snapshot())
+        assertTrue("no loan keys when there are none", !text.contains("loan"))
+        db.close()
+    }
+
+    @Test fun `backups without goals stay readable by earlier versions`() = runTest {
+        val (db, _) = populated()
+        val text = BackupCodec.json.encodeToString(io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot.serializer(), BackupRepository(db) { now }.snapshot())
+        assertTrue("no goal keys when there are no goals", !text.contains("goal"))
+        db.close()
     }
 
     @Test fun `failed restore rolls back and keeps existing data`() = runTest {

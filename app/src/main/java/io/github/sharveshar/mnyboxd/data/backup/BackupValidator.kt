@@ -4,13 +4,22 @@
 package io.github.sharveshar.mnyboxd.data.backup
 
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.domain.goals.GoalRules
+import io.github.sharveshar.mnyboxd.domain.subscriptions.SubscriptionRules
+import io.github.sharveshar.mnyboxd.domain.loans.LoanRules
+import io.github.sharveshar.mnyboxd.domain.model.LoanKind
+import io.github.sharveshar.mnyboxd.domain.model.BillingFrequency
+import io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
+import io.github.sharveshar.mnyboxd.domain.model.ContributionKind
+import io.github.sharveshar.mnyboxd.domain.model.GoalStatus
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import java.time.LocalDate
 
 sealed interface BackupValidation {
     data class Valid(val snapshot: BackupSnapshot, val summary: BackupSummary) : BackupValidation
@@ -28,6 +37,13 @@ object BackupValidator {
     private const val MAX_TRANSACTIONS = 1_000_000
     private const val MAX_BUDGETS = 1_000
     private const val MAX_BUDGET_OVERRIDES = 20_000
+    private const val MAX_GOALS = 1_000
+    private const val MAX_GOAL_CONTRIBUTIONS = 200_000
+    private const val MAX_SUBSCRIPTIONS = 1_000
+    private const val MAX_SUBSCRIPTION_PAYMENTS = 200_000
+    private const val MAX_LOANS = 10_000
+    private const val MAX_LOAN_REPAYMENTS = 200_000
+    private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
     private val MONTH = Regex("""\d{4}-(0[1-9]|1[0-2])""")
     private const val MAX_PROBLEMS = 10
 
@@ -39,7 +55,10 @@ object BackupValidator {
             return BackupValidation.Invalid(listOf("Unsupported backup schema version ${s.schema}"))
         }
         if (s.accounts.size > MAX_ACCOUNTS || s.categories.size > MAX_CATEGORIES ||
-            s.transactions.size > MAX_TRANSACTIONS || s.budgets.size > MAX_BUDGETS || s.budgetOverrides.size > MAX_BUDGET_OVERRIDES
+            s.transactions.size > MAX_TRANSACTIONS || s.budgets.size > MAX_BUDGETS || s.budgetOverrides.size > MAX_BUDGET_OVERRIDES ||
+            s.goals.orEmpty().size > MAX_GOALS || s.goalContributions.orEmpty().size > MAX_GOAL_CONTRIBUTIONS ||
+            s.subscriptions.orEmpty().size > MAX_SUBSCRIPTIONS || s.subscriptionPayments.orEmpty().size > MAX_SUBSCRIPTION_PAYMENTS ||
+            s.loans.orEmpty().size > MAX_LOANS || s.loanRepayments.orEmpty().size > MAX_LOAN_REPAYMENTS
         ) return BackupValidation.Invalid(listOf("Backup contains more records than MNYBOXD supports"))
 
         // --- Accounts ---
@@ -159,10 +178,99 @@ object BackupValidator {
             b.categoryId?.let { if (categoryKinds[it] != CategoryKind.EXPENSE) fail("Monthly budget ${b.id} has an invalid category") }
         }
 
+        // --- Savings goals ---
+        if (s.goals == null && !s.goalContributions.isNullOrEmpty()) fail("Goal history without goals")
+        val goalIds = HashSet<Long>()
+        for (g in s.goals.orEmpty()) {
+            if (g.id <= 0 || !goalIds.add(g.id)) fail("Goal has an invalid id")
+            if (!validText(g.name, 1, GoalRules.MAX_NAME) || g.name.isBlank()) fail("Goal ${g.id} has an invalid name")
+            if (!validText(g.description, 0, GoalRules.MAX_DESCRIPTION)) fail("Goal ${g.id} has an invalid description")
+            if (!validText(g.iconKey, 1, 30)) fail("Goal ${g.id} has an invalid icon")
+            if (!Money.isValidAmount(g.targetPaise)) fail("Goal ${g.id} has an invalid target")
+            if (enumOrNull<GoalStatus>(g.status) == null) fail("Goal ${g.id} has an unknown status")
+            g.targetDate?.let { d ->
+                val date = if (DATE.matches(d)) runCatching { LocalDate.parse(d) }.getOrNull() else null
+                if (date == null || date.isBefore(GoalRules.MIN_DATE) || date.isAfter(GoalRules.MAX_DATE)) fail("Goal ${g.id} has an invalid date")
+            }
+        }
+        val contributionIds = HashSet<Long>()
+        val goalSaved = HashMap<Long, Long>()
+        for (c in s.goalContributions.orEmpty()) {
+            val kind = enumOrNull<ContributionKind>(c.kind)
+            if (c.id <= 0 || !contributionIds.add(c.id)) fail("Goal entry has an invalid id")
+            if (c.goalId !in goalIds) fail("Goal entry ${c.id} refers to a missing goal")
+            if (kind == null) fail("Goal entry ${c.id} has an unknown kind")
+            if (!Money.isValidAmount(c.amountPaise)) fail("Goal entry ${c.id} has an invalid amount")
+            if (!validText(c.note, 0, GoalRules.MAX_NOTE)) fail("Goal entry ${c.id} has an invalid note")
+            if (c.occurredAt < TransactionRules.MIN_OCCURRED_AT) fail("Goal entry ${c.id} has an invalid date")
+            if (kind != null) {
+                val signed = if (kind == ContributionKind.DEPOSIT) c.amountPaise else -c.amountPaise
+                goalSaved[c.goalId] = (goalSaved[c.goalId] ?: 0L) + signed
+            }
+        }
+        for ((id, saved) in goalSaved) {
+            if (saved < 0 || saved > Money.MAX_PAISE) fail("Goal $id has more withdrawn than saved")
+        }
+
+        // --- Subscriptions ---
+        // Category and account ids are kept even if they're missing: the subscription then shows them as not set.
+        fun date(d: String): LocalDate? = if (DATE.matches(d)) runCatching { LocalDate.parse(d) }.getOrNull() else null
+        if (s.subscriptions == null && !s.subscriptionPayments.isNullOrEmpty()) fail("Subscription payments without subscriptions")
+        val subscriptionIds = HashSet<Long>()
+        for (x in s.subscriptions.orEmpty()) {
+            if (x.id <= 0 || !subscriptionIds.add(x.id)) fail("Subscription has an invalid id")
+            if (!validText(x.name, 1, SubscriptionRules.MAX_NAME) || x.name.isBlank()) fail("Subscription ${x.id} has an invalid name")
+            if (!validText(x.description, 0, SubscriptionRules.MAX_DESCRIPTION)) fail("Subscription ${x.id} has an invalid description")
+            if (!Money.isValidAmount(x.amountPaise)) fail("Subscription ${x.id} has an invalid amount")
+            if (enumOrNull<BillingFrequency>(x.frequency) == null) fail("Subscription ${x.id} has an unknown frequency")
+            if (enumOrNull<SubscriptionStatus>(x.status) == null) fail("Subscription ${x.id} has an unknown status")
+            if (date(x.nextDue) == null) fail("Subscription ${x.id} has an invalid date")
+            if (x.billingDay !in 1..31) fail("Subscription ${x.id} has an invalid billing day")
+            if (x.remindDaysBefore != null && x.remindDaysBefore !in SubscriptionRules.REMINDER_DAYS) fail("Subscription ${x.id} has an invalid reminder")
+            if (x.remindedFor != null && date(x.remindedFor) == null) fail("Subscription ${x.id} has an invalid reminder date")
+        }
+        val paymentIds = HashSet<Long>()
+        val paymentKeys = HashSet<Pair<Long, String>>()
+        for (p in s.subscriptionPayments.orEmpty()) {
+            if (p.id <= 0 || !paymentIds.add(p.id)) fail("Subscription payment has an invalid id")
+            if (p.subscriptionId !in subscriptionIds) fail("Subscription payment ${p.id} refers to a missing subscription")
+            if (!paymentKeys.add(p.subscriptionId to p.dueDate)) fail("Subscription payment ${p.id} is a duplicate")
+            if (!Money.isValidAmount(p.amountPaise)) fail("Subscription payment ${p.id} has an invalid amount")
+            if (date(p.dueDate) == null || date(p.paidOn) == null) fail("Subscription payment ${p.id} has an invalid date")
+        }
+
+        // --- Lent and borrowed ---
+        // Account ids may be missing (the record then shows no account), but the ledger account must exist.
+        s.loanLedgerAccountId?.let { if (it !in accountTypes) fail("The Lent & borrowed account is missing") }
+        if (s.loans == null && !s.loanRepayments.isNullOrEmpty()) fail("Repayments without loans")
+        val loanAmounts = HashMap<Long, Long>()
+        for (l in s.loans.orEmpty()) {
+            if (l.id <= 0 || loanAmounts.containsKey(l.id)) fail("Loan has an invalid id")
+            if (enumOrNull<LoanKind>(l.kind) == null) fail("Loan ${l.id} has an unknown kind")
+            if (!validText(l.person, 1, LoanRules.MAX_PERSON) || l.person.isBlank()) fail("Loan ${l.id} has an invalid name")
+            if (!validText(l.description, 0, LoanRules.MAX_DESCRIPTION)) fail("Loan ${l.id} has an invalid description")
+            if (!Money.isValidAmount(l.amountPaise)) fail("Loan ${l.id} has an invalid amount")
+            if (date(l.date) == null || (l.dueDate != null && date(l.dueDate) == null)) fail("Loan ${l.id} has an invalid date")
+            loanAmounts[l.id] = l.amountPaise
+        }
+        val repaymentIds = HashSet<Long>()
+        val repaid = HashMap<Long, Long>()
+        for (r in s.loanRepayments.orEmpty()) {
+            if (r.id <= 0 || !repaymentIds.add(r.id)) fail("Repayment has an invalid id")
+            if (r.loanId !in loanAmounts) fail("Repayment ${r.id} refers to a missing loan")
+            if (!Money.isValidAmount(r.amountPaise)) fail("Repayment ${r.id} has an invalid amount")
+            if (!validText(r.note, 0, LoanRules.MAX_NOTE)) fail("Repayment ${r.id} has an invalid note")
+            if (date(r.date) == null) fail("Repayment ${r.id} has an invalid date")
+            if (Money.isValidAmount(r.amountPaise)) repaid[r.loanId] = (repaid[r.loanId] ?: 0L) + r.amountPaise
+        }
+        for ((id, total) in repaid) {
+            if (total > (loanAmounts[id] ?: 0L)) fail("Loan $id has more repaid than was lent or borrowed")
+        }
+
         if (problems.isNotEmpty()) return BackupValidation.Invalid(problems)
         return BackupValidation.Valid(
             s,
-            BackupSummary(s.createdAt, s.accounts.size, s.categories.size, s.transactions.size, s.budgets.size),
+            BackupSummary(s.createdAt, s.accounts.size, s.categories.size, s.transactions.size, s.budgets.size, s.goals?.size),
         )
     }
 

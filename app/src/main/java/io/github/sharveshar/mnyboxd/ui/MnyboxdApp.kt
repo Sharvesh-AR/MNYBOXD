@@ -191,6 +191,36 @@ import io.github.sharveshar.mnyboxd.ui.navigation.AccountsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.BudgetsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CategoriesRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.EntryRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.GoalDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.GoalEditRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.GoalsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.SafeToSpendRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.LoanDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.LoanEditRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.LoansRoute
+import io.github.sharveshar.mnyboxd.ui.loans.LoanDetailScreen
+import io.github.sharveshar.mnyboxd.ui.loans.LoanDetailViewModel
+import io.github.sharveshar.mnyboxd.ui.loans.LoanEditScreen
+import io.github.sharveshar.mnyboxd.ui.loans.LoanEditViewModel
+import io.github.sharveshar.mnyboxd.ui.loans.LoansScreen
+import io.github.sharveshar.mnyboxd.ui.loans.LoansViewModel
+import io.github.sharveshar.mnyboxd.ui.navigation.SubscriptionDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.SubscriptionEditRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.SubscriptionsRoute
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionDetailScreen
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionDetailViewModel
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionEditScreen
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionEditViewModel
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionsScreen
+import io.github.sharveshar.mnyboxd.ui.subscriptions.SubscriptionsViewModel
+import io.github.sharveshar.mnyboxd.ui.budgets.SafeToSpendScreen
+import io.github.sharveshar.mnyboxd.ui.budgets.SafeToSpendViewModel
+import io.github.sharveshar.mnyboxd.ui.goals.GoalDetailScreen
+import io.github.sharveshar.mnyboxd.ui.goals.GoalDetailViewModel
+import io.github.sharveshar.mnyboxd.ui.goals.GoalEditScreen
+import io.github.sharveshar.mnyboxd.ui.goals.GoalEditViewModel
+import io.github.sharveshar.mnyboxd.ui.goals.GoalsScreen
+import io.github.sharveshar.mnyboxd.ui.goals.GoalsViewModel
 import io.github.sharveshar.mnyboxd.ui.navigation.HomeRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.InsightsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.SettingsRoute
@@ -330,6 +360,11 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     nav.switchTab(AccountsRoute)
                     nav.navigate(AccountDetailRoute(r.id)) { launchSingleTop = true }
                 }
+                is LaunchRequest.OpenSubscription -> {
+                    nav.switchTab(BudgetsRoute)
+                    nav.navigate(SubscriptionsRoute) { launchSingleTop = true }
+                    nav.navigate(SubscriptionDetailRoute(r.id)) { launchSingleTop = true }
+                }
             }
         }
     }
@@ -374,6 +409,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onBudgets = { nav.switchTab(BudgetsRoute) },
                                     onInsights = { nav.switchTab(InsightsRoute) },
                                     onSettings = { nav.navigate(SettingsRoute) },
+                                    onSafeToSpend = { nav.navigate(SafeToSpendRoute) { launchSingleTop = true } },
                                 )
                             }
                         }
@@ -398,7 +434,23 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         }
                         composable<BudgetsRoute> {
                             ProvideNavAnimatedScope(this) {
-                                BudgetsScreen(mnyboxdViewModel { c, h -> BudgetsViewModel(c.repositories, h) }, tabPaddingWithAdd)
+                                val goals = mnyboxdViewModel { c, _ -> GoalsViewModel(c.repositories) }
+                                val goalsSummary by goals.summary.collectAsStateWithLifecycle()
+                                val safeReport by mnyboxdViewModel { c, _ -> SafeToSpendViewModel(c.repositories) }.state.collectAsStateWithLifecycle()
+                                val subscriptionsSummary by mnyboxdViewModel { c, _ -> SubscriptionsViewModel(c.repositories) }.summary.collectAsStateWithLifecycle()
+                                val loansSummary by mnyboxdViewModel { c, _ -> LoansViewModel(c.repositories) }.summary.collectAsStateWithLifecycle()
+                                BudgetsScreen(
+                                    mnyboxdViewModel { c, h -> BudgetsViewModel(c.repositories, h) },
+                                    tabPaddingWithAdd,
+                                    goals = goalsSummary,
+                                    onGoals = { nav.navigate(GoalsRoute) { launchSingleTop = true } },
+                                    safe = safeReport.report,
+                                    onSafeToSpend = { nav.navigate(SafeToSpendRoute) { launchSingleTop = true } },
+                                    subscriptions = subscriptionsSummary,
+                                    onSubscriptions = { nav.navigate(SubscriptionsRoute) { launchSingleTop = true } },
+                                    loans = loansSummary,
+                                    onLoans = { nav.navigate(LoansRoute) { launchSingleTop = true } },
+                                )
                             }
                         }
                         composable<InsightsRoute> {
@@ -449,6 +501,101 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onCategories = { nav.navigate(CategoriesRoute) },
                                 onAbout = { nav.navigate(AboutRoute) },
                                 onReset = { nav.navigate(ResetRoute) },
+                            )
+                        }
+                        composable<SafeToSpendRoute> {
+                            SafeToSpendScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> SafeToSpendViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onSetBudget = { nav.popBackStack(); nav.switchTab(BudgetsRoute) },
+                            )
+                        }
+                        composable<GoalsRoute> {
+                            GoalsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> GoalsViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(GoalDetailRoute(it)) },
+                                onAdd = { nav.navigate(GoalEditRoute()) },
+                            )
+                        }
+                        composable<GoalDetailRoute> { back ->
+                            val id = back.toRoute<GoalDetailRoute>().id
+                            GoalDetailScreen(
+                                viewModel = mnyboxdViewModel { c, h -> GoalDetailViewModel(c.repositories, h) },
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(GoalEditRoute(id)) },
+                                onDeleted = { nav.popBackStack(GoalsRoute, inclusive = false) || nav.popBackStack() },
+                            )
+                        }
+                        composable<GoalEditRoute> { back ->
+                            val editing = back.toRoute<GoalEditRoute>().id > 0
+                            GoalEditScreen(
+                                viewModel = mnyboxdViewModel { c, h -> GoalEditViewModel(c.repositories, h) },
+                                onClose = { nav.popBackStack() },
+                                onSaved = { id ->
+                                    // A new goal opens on its own page; an edit returns to it.
+                                    if (editing) nav.popBackStack()
+                                    else nav.navigate(GoalDetailRoute(id)) { popUpTo<GoalEditRoute> { inclusive = true } }
+                                },
+                            )
+                        }
+                        composable<SubscriptionsRoute> {
+                            SubscriptionsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> SubscriptionsViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(SubscriptionDetailRoute(it)) },
+                                onAdd = { nav.navigate(SubscriptionEditRoute()) },
+                            )
+                        }
+                        composable<SubscriptionDetailRoute> { back ->
+                            val id = back.toRoute<SubscriptionDetailRoute>().id
+                            SubscriptionDetailScreen(
+                                viewModel = mnyboxdViewModel { c, h -> SubscriptionDetailViewModel(c.repositories, h) },
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(SubscriptionEditRoute(id)) },
+                                onDeleted = { nav.popBackStack(SubscriptionsRoute, inclusive = false) || nav.popBackStack() },
+                                onRecordExpense = { openQuickAdd(EntryRoute(subscriptionPayment = it)) },
+                            )
+                        }
+                        composable<SubscriptionEditRoute> { back ->
+                            val editing = back.toRoute<SubscriptionEditRoute>().id > 0
+                            SubscriptionEditScreen(
+                                viewModel = mnyboxdViewModel { c, h -> SubscriptionEditViewModel(c.repositories, h) },
+                                onClose = { nav.popBackStack() },
+                                onSaved = { id ->
+                                    // A new subscription opens on its own page; an edit returns to it.
+                                    if (editing) nav.popBackStack()
+                                    else nav.navigate(SubscriptionDetailRoute(id)) { popUpTo<SubscriptionEditRoute> { inclusive = true } }
+                                },
+                            )
+                        }
+                        composable<LoansRoute> {
+                            LoansScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> LoansViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(LoanDetailRoute(it)) },
+                                onAdd = { nav.navigate(LoanEditRoute(kind = it.name)) },
+                            )
+                        }
+                        composable<LoanDetailRoute> { back ->
+                            val id = back.toRoute<LoanDetailRoute>().id
+                            LoanDetailScreen(
+                                viewModel = mnyboxdViewModel { c, h -> LoanDetailViewModel(c.repositories, h) },
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(LoanEditRoute(id)) },
+                                onDeleted = { nav.popBackStack(LoansRoute, inclusive = false) || nav.popBackStack() },
+                            )
+                        }
+                        composable<LoanEditRoute> { back ->
+                            val editing = back.toRoute<LoanEditRoute>().id > 0
+                            LoanEditScreen(
+                                viewModel = mnyboxdViewModel { c, h -> LoanEditViewModel(c.repositories, h) },
+                                onClose = { nav.popBackStack() },
+                                onSaved = { id ->
+                                    // A new record opens on its own page; an edit returns to it.
+                                    if (editing) nav.popBackStack()
+                                    else nav.navigate(LoanDetailRoute(id)) { popUpTo<LoanEditRoute> { inclusive = true } }
+                                },
                             )
                         }
                         composable<CategoriesRoute> {

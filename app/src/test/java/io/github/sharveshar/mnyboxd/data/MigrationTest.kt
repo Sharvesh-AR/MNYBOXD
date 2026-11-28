@@ -72,5 +72,71 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `migration to 4 adds savings goals and keeps everything else`() {
+        helper.createDatabase(TEST_DB, 3).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO categories (id, `key`, name, kind, icon_key, color_index, is_archived, sort_order) VALUES (1, 'food', 'Food', 'EXPENSE', 'restaurant', 0, 0, 0)")
+            execSQL("INSERT INTO transactions (type, amount_paise, account_id, category_id, description, occurred_at, created_at, updated_at, client_ref) VALUES ('EXPENSE', 25000, 1, 1, 'Lunch', 0, 0, 0, 'r1')")
+            execSQL("INSERT INTO budgets (category_id, amount_paise, updated_at, period) VALUES (NULL, 2000000, 0, 'WEEKLY')")
+            execSQL("INSERT INTO budget_overrides (month, category_id, amount_paise, updated_at) VALUES ('2026-12', 1, 1200000, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 4, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT COUNT(*), SUM(amount_paise) FROM transactions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)); assertEquals(25000, it.getInt(1)) }
+        db.query("SELECT period FROM budgets").use { it.moveToFirst(); assertEquals("WEEKLY", it.getString(0)) }
+        db.query("SELECT COUNT(*) FROM budget_overrides").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT opening_balance_paise FROM accounts").use { it.moveToFirst(); assertEquals(100000, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM savings_goals").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("INSERT INTO savings_goals (id, name, target_paise, description, icon_key, target_date, status, is_archived, sort_order, created_at, updated_at) VALUES (1, 'Bike', 15000000, '', 'bike', '2027-12-31', 'ACTIVE', 0, 1, 0, 0)")
+        db.execSQL("INSERT INTO goal_contributions (goal_id, kind, amount_paise, note, occurred_at, created_at) VALUES (1, 'DEPOSIT', 500000, '', 0, 0)")
+        db.query("SELECT SUM(amount_paise) FROM goal_contributions WHERE goal_id = 1").use { it.moveToFirst(); assertEquals(500000, it.getInt(0)) }
+        db.close()
+    }
+
+    @Test fun `migration to 5 adds subscriptions and keeps everything else`() {
+        helper.createDatabase(TEST_DB, 4).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO categories (id, `key`, name, kind, icon_key, color_index, is_archived, sort_order) VALUES (1, 'bills', 'Bills', 'EXPENSE', 'bills', 0, 0, 0)")
+            execSQL("INSERT INTO transactions (type, amount_paise, account_id, category_id, description, occurred_at, created_at, updated_at, client_ref) VALUES ('EXPENSE', 64900, 1, 1, 'Netflix', 0, 0, 0, 'r1')")
+            execSQL("INSERT INTO savings_goals (id, name, target_paise, description, icon_key, target_date, status, is_archived, sort_order, created_at, updated_at) VALUES (1, 'Bike', 15000000, '', 'bike', NULL, 'ACTIVE', 0, 1, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 5, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT COUNT(*), SUM(amount_paise) FROM transactions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)); assertEquals(64900, it.getInt(1)) }
+        db.query("SELECT COUNT(*) FROM savings_goals").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM subscriptions").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL(
+            "INSERT INTO subscriptions (id, name, amount_paise, frequency, next_due, billing_day, category_id, account_id, description, remind_days_before, reminded_for, status, created_at, updated_at) " +
+                "VALUES (1, 'Netflix', 64900, 'MONTHLY', '2026-12-03', 3, 1, 1, '', 1, NULL, 'ACTIVE', 0, 0)",
+        )
+        db.execSQL("INSERT INTO subscription_payments (subscription_id, due_date, amount_paise, paid_on, created_at) VALUES (1, '2026-11-03', 64900, '2026-11-03', 0)")
+        // Payments go with their subscription.
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.execSQL("DELETE FROM subscriptions")
+        db.query("SELECT COUNT(*) FROM subscription_payments").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.close()
+    }
+
+    @Test fun `migration to 6 adds lent and borrowed money and keeps everything else`() {
+        helper.createDatabase(TEST_DB, 5).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO transactions (type, amount_paise, account_id, description, occurred_at, created_at, updated_at, client_ref) VALUES ('INCOME', 50000, 1, 'Gift', 0, 0, 0, 'r1')")
+            execSQL(
+                "INSERT INTO subscriptions (id, name, amount_paise, frequency, next_due, billing_day, category_id, account_id, description, remind_days_before, reminded_for, status, created_at, updated_at) " +
+                    "VALUES (1, 'Netflix', 64900, 'MONTHLY', '2026-12-03', 3, NULL, NULL, '', NULL, NULL, 'ACTIVE', 0, 0)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 6, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT COUNT(*), SUM(amount_paise) FROM transactions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)); assertEquals(50000, it.getInt(1)) }
+        db.query("SELECT COUNT(*) FROM subscriptions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM loans").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("INSERT INTO loans (id, kind, person, amount_paise, date, due_date, description, account_id, created_at, updated_at) VALUES (1, 'LENT', 'Rahul', 1000000, '2026-11-01', NULL, '', NULL, 0, 0)")
+        db.execSQL("INSERT INTO loan_repayments (loan_id, amount_paise, date, note, account_id, created_at) VALUES (1, 200000, '2026-11-10', '', NULL, 0)")
+        db.execSQL("INSERT INTO loan_ledger (id, account_id) VALUES (1, 1)")
+        db.query("SELECT SUM(amount_paise) FROM loan_repayments WHERE loan_id = 1").use { it.moveToFirst(); assertEquals(200000, it.getInt(0)) }
+        db.close()
+    }
+
     private companion object { const val TEST_DB = "migration-test" }
 }

@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -116,6 +117,7 @@ fun HomeScreen(
     onBudgets: () -> Unit,
     onInsights: () -> Unit,
     onSettings: () -> Unit,
+    onSafeToSpend: (() -> Unit)? = null,
 ) {
     LifecycleResumeEffect(Unit) { Today.refresh(); onPauseOrDispose { } }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -142,6 +144,7 @@ fun HomeScreen(
     val spentToday = rememberHeld(state.spentToday, holdBalance)
     val line = rememberHeld(state.monthToDate, holdBudget)
     val budget = rememberHeld(state.budget, holdBudget)
+    val safe = rememberHeld(state.safe, holdBudget)
     val recent = rememberHeld(state.recent, holdList)
     val week = rememberHeld(state.week, holdBudget)
 
@@ -255,6 +258,12 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = if (s.remainingPaise < 0) c.negative else c.muted,
                         )
+                        // A week or month still running: what's safe to spend each day of it. (A daily
+                        // budget's "left" above already is today's figure.)
+                        val safeNow = safe
+                        if (state.isCurrentMonth && safeNow != null && safeNow.period != BudgetPeriod.DAILY && onSafeToSpend != null) {
+                            SafeToSpendLine(safeNow, onSafeToSpend)
+                        }
                     }
                     // A daily or weekly budget in a month that's over: how its days or weeks went.
                     is BudgetView.Past -> {
@@ -389,5 +398,34 @@ private fun MonthPicker(month: YearMonth, months: List<YearMonth>, onPick: (Year
                 )
             }
         }
+    }
+}
+
+/** One line on Home's budget card: "Safe to spend · ₹1,500 a day for 12 days ›". Opens the details. */
+@Composable
+private fun SafeToSpendLine(s: io.github.sharveshar.mnyboxd.domain.insights.SafeToSpend, onClick: () -> Unit) {
+    io.github.sharveshar.mnyboxd.ui.budgets.KeepTodayCurrent()
+    val c = Mnyboxd.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = Space.xs)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "How it's worked out", onClick = onClick)
+            .heightIn(min = 40.dp)
+            .semantics(mergeDescendants = true) { },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Safe to spend", style = MaterialTheme.typography.bodySmall, color = c.muted)
+        Spacer(Modifier.width(Space.sm))
+        Text(
+            io.github.sharveshar.mnyboxd.ui.budgets.SafeWords.line(s),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = if (s.remainingPaise <= 0) c.negative else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.muted, modifier = Modifier.size(18.dp))
     }
 }

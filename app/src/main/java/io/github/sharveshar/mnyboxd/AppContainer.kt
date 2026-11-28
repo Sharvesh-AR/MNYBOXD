@@ -13,15 +13,20 @@ import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.repo.AccountRepository
 import io.github.sharveshar.mnyboxd.data.repo.BudgetRepository
 import io.github.sharveshar.mnyboxd.data.repo.CategoryRepository
+import io.github.sharveshar.mnyboxd.data.repo.GoalRepository
+import io.github.sharveshar.mnyboxd.data.repo.LoanRepository
+import io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository
 import io.github.sharveshar.mnyboxd.data.repo.TransactionRepository
 import io.github.sharveshar.mnyboxd.shortcut.ShortcutSettings
 import io.github.sharveshar.mnyboxd.update.AppUpdater
 import io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn
+import io.github.sharveshar.mnyboxd.reminders.SubscriptionReminders
 import io.github.sharveshar.mnyboxd.widget.WidgetPrefs
 import io.github.sharveshar.mnyboxd.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Repositories bound to one open database instance. */
@@ -30,6 +35,9 @@ class Repositories(db: MnyboxdDatabase) {
     val categories = CategoryRepository(db)
     val transactions = TransactionRepository(db)
     val budgets = BudgetRepository(db)
+    val goals = GoalRepository(db)
+    val subscriptions = SubscriptionRepository(db)
+    val loans = LoanRepository(db)
     val backup = BackupRepository(db)
 }
 
@@ -76,6 +84,23 @@ class AppContainer(context: Context) {
         appScope.launch(Dispatchers.IO) { runCatching { updater.clearDownloads() } }
         // Expense Check-in: (re)sets the one 7 PM alarm; does nothing if it's switched off.
         appScope.launch { runCatching { ExpenseCheckIn.schedule(appContext) } }
+        // Subscription reminders follow every change to subscriptions (added, edited, paid, paused,
+        // deleted, restored from a backup or reset): stale ones go and the next alarm is set.
+        appScope.launch {
+            databaseManager.state.collectLatest { state ->
+                if (state !is DatabaseState.Ready) return@collectLatest
+                val repo = SubscriptionRepository(state.database)
+                try {
+                    repo.observeAll().collect { rows ->
+                        runCatching { SubscriptionReminders.sync(appContext, repo, deliver = false, subscriptions = rows.map { it.subscription }) }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The database was closed under us (reset, restore). The next Ready state starts again.
+                }
+            }
+        }
     }
 }
 

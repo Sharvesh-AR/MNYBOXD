@@ -29,6 +29,30 @@ import kotlinx.serialization.Serializable
 @Serializable object ResetRoute
 @Serializable object WidgetsRoute
 
+/** Safe to spend: the daily figure and how it's worked out, from Home or Budgets. */
+@Serializable object SafeToSpendRoute
+
+/** Savings goals, reached from the Budgets tab. */
+@Serializable object GoalsRoute
+@Serializable data class GoalDetailRoute(val id: Long)
+
+/** New goal (id 0) or edit one. */
+@Serializable data class GoalEditRoute(val id: Long = 0L)
+
+/** Subscriptions, reached from the Budgets tab. */
+@Serializable object SubscriptionsRoute
+@Serializable data class SubscriptionDetailRoute(val id: Long)
+
+/** New subscription (id 0) or edit one. */
+@Serializable data class SubscriptionEditRoute(val id: Long = 0L)
+
+/** Money lent and borrowed, reached from the Budgets tab. */
+@Serializable object LoansRoute
+@Serializable data class LoanDetailRoute(val id: Long)
+
+/** New record (id 0, starting as [kind]) or edit one. */
+@Serializable data class LoanEditRoute(val id: Long = 0L, val kind: String = "LENT")
+
 /** Empty, transparent start screen of QuickAddActivity; Quick Add opens on top of it. */
 @Serializable object PopupBaseRoute
 
@@ -49,6 +73,8 @@ data class EntryRoute(
     val accountId: Long = 0L,
     /** Shared-element key of the control that opened the form; "" = no origin (tile, shortcut). */
     val origin: String = "",
+    /** A paid subscription payment to record as an expense (0 = none): the form starts filled in. */
+    val subscriptionPayment: Long = 0L,
 )
 
 @Serializable data class TransactionDetailRoute(val id: Long)
