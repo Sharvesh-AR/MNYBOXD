@@ -222,7 +222,7 @@ class ReviewShotsTest {
         for (step in listOf(120L, 280L, 420L, 560L, 720L, 880L)) {
             compose.mainClock.advanceTimeBy(step - since); since = step
             ShadowLooper.idleMainLooper()
-            save("u-coin-%03d".format(step))
+            save("u-saved-%03d".format(step))
         }
         db.close()
     }

@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +37,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.bill.BillPrinter
+import io.github.sharveshar.mnyboxd.ui.bill.BillPrinterHost
+import io.github.sharveshar.mnyboxd.ui.bill.LocalBillPrinter
+import io.github.sharveshar.mnyboxd.ui.nextEntry
 import io.github.sharveshar.mnyboxd.ui.components.LocalReducedMotion
 import io.github.sharveshar.mnyboxd.ui.components.LocalSecureWindows
 import io.github.sharveshar.mnyboxd.ui.components.rememberReducedMotion
@@ -127,21 +133,31 @@ private fun QuickAddPopup(startVoice: Boolean, income: Boolean, onFinished: () -
     val nav = rememberNavController()
     val finished by rememberUpdatedState(onFinished)
     var opened by rememberSaveable { mutableStateOf(false) }
-    NavHost(nav, startDestination = PopupBaseRoute) {
-        // Nothing of its own: whatever app was on screen shows through behind the sheet.
-        composable<PopupBaseRoute> { Box(Modifier.fillMaxSize()) }
-        quickAddDestinations(nav)
+    val printer = remember { BillPrinter() }
+    CompositionLocalProvider(LocalBillPrinter provides printer) {
+        NavHost(nav, startDestination = PopupBaseRoute) {
+            // Nothing of its own: whatever app was on screen shows through behind the sheet.
+            composable<PopupBaseRoute> { Box(Modifier.fillMaxSize()) }
+            quickAddDestinations(nav)
+        }
     }
+    // Back, or a tap beside the bill, sends it off at once.
+    BackHandler(enabled = printer.job != null) { printer.file() }
+    BillPrinterHost(printer, onAddMore = { nav.navigate(it.nextEntry()) { launchSingleTop = true } }, coversScreen = true)
     LaunchedEffect(Unit) {
         if (!opened) {
             opened = true
             nav.navigate(EntryRoute(startVoice = startVoice, type = if (income) TransactionType.INCOME.name else TransactionType.EXPENSE.name))
         }
     }
-    // When Quick Add (and any account editor it opened) is gone, so is the pop-up: the empty
-    // base screen is on top again.
+    // When Quick Add (and any account editor it opened) is gone and its bill has been shown, so is
+    // the pop-up: the empty base screen is on top again.
     val top by nav.currentBackStackEntryAsState()
-    LaunchedEffect(top, opened) {
-        if (opened && top?.destination?.hasRoute(PopupBaseRoute::class) == true) finished()
+    val printing = printer.job != null
+    LaunchedEffect(top, opened, printing) {
+        // The back stack itself is asked too: just after Add more, [top] can still be a frame behind.
+        if (opened && !printing && top?.destination?.hasRoute(PopupBaseRoute::class) == true &&
+            nav.currentBackStackEntry?.destination?.hasRoute(PopupBaseRoute::class) == true
+        ) finished()
     }
 }

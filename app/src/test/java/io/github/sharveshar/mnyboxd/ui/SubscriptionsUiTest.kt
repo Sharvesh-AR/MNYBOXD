@@ -197,6 +197,9 @@ class SubscriptionsUiTest {
         // The next payment is a month on.
         shown(SubscriptionWords.date(today.plusMonths(1), today), scroll = false)
 
+        // The bill for it lies over the page until it leaves for Activity.
+        compose.waitUntil(8_000) { compose.onAllNodesWithText("Add more").fetchSemanticsNodes().isEmpty() }
+
         // Paid without adding the expense: it can be recorded later from the history.
         compose.onNodeWithText("Mark as paid").performClick()
         shown("Add it to my expenses", scroll = false)

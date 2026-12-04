@@ -154,6 +154,7 @@ import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.bill.LocalBillPrinter
 import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.components.CategoryIcons
 import io.github.sharveshar.mnyboxd.ui.components.IconBadge
@@ -254,6 +255,7 @@ fun EntryScreen(
         if (state.errors.isNotEmpty()) haptics.performHapticFeedback(HapticFeedbackType.Reject)
     }
 
+    val printer = LocalBillPrinter.current
     QuickAddSheet(onDismissed = onClose) { sheet ->
         LaunchedEffect(Unit) {
             viewModel.events.collect { e ->
@@ -262,7 +264,7 @@ fun EntryScreen(
                     // from what was saved.
                     val now = state
                     saved = e
-                    moment = momentFor(
+                    val words = momentFor(
                         type = e.type,
                         wasEdit = e.wasEdit,
                         amountPaise = e.amountPaise,
@@ -270,6 +272,13 @@ fun EntryScreen(
                         account = now.accounts.firstOrNull { it.id == e.accountId }?.name,
                         toAccount = now.accounts.firstOrNull { it.id == e.toAccountId }?.name,
                     )
+                    if (e.bill != null && printer != null) {
+                        // The bill prints over the app itself, so the sheet can go straight away.
+                        printer.print(e.bill, words.spoken, e.alert)
+                        sheet.close()
+                    } else {
+                        moment = words
+                    }
                 }
             }
         }
@@ -500,7 +509,7 @@ fun EntryScreen(
                 Spacer(Modifier.height(Space.sm))
             }
 
-            // After a save: the money moment, over the whole sheet, then back to where you were.
+            // After a save that prints no bill: a short confirmation over the sheet, then back to where you were.
             androidx.compose.animation.AnimatedVisibility(visible = moment != null, enter = fadeIn(tween(160)), exit = fadeOut()) {
                 Box(
                     Modifier
@@ -960,7 +969,7 @@ private fun VoiceBanner(transcript: String, issues: List<String>, onDismiss: () 
  * the confirmation when a save crosses a limit.
  */
 @Composable
-private fun BudgetAlertText(a: io.github.sharveshar.mnyboxd.data.repo.BudgetAlert) {
+internal fun BudgetAlertText(a: io.github.sharveshar.mnyboxd.data.repo.BudgetAlert) {
     val who = when {
         a.categoryName == null -> io.github.sharveshar.mnyboxd.ui.budgets.BudgetWords.title(a.period)
         a.period == io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod.MONTHLY -> "${a.categoryName} budget"

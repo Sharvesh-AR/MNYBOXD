@@ -166,13 +166,18 @@ builds (`ScreenshotTest`).</sub>
   and hold a tab, slide it along and let go: the other tabs move aside and MNYBOXD remembers
   the order. A tap still just opens the tab. On every tab but Home, a small **+** floats above
   the dock.
-* **Money moments**: after you save an expense, a solid silver ₹ coin (you can see its edge)
-  spins about its axis inside a thin orbit as it eases into place, then *Expense Added!* and a
-  check; income rises in with a small arrow; a transfer runs a line of dots from one account to
-  the other. Back on Home the balance rolls to its new value like a fine mechanical counter
-  (only the digits that changed move, each on a faint tile; income counts up), the budget bar
-  follows, and the new transaction slides into the list. All of it plays only after the
-  transaction is stored, takes about a second, and is skipped when animations are off.
+* **Bills**: add an expense, income or refund and a bill prints from a slot at the top of the
+  screen, line by line with a light tick for each, showing exactly what you entered. It's torn
+  off, waits a moment, then flies into the Activity tab. Nothing waits for it: the app works
+  underneath, **Add more** opens the next entry straight away, a tap or flick on the bill sends it
+  off, and a finger on it keeps it there. Every transaction keeps its bill (the receipt icon on its
+  page), always matching the record. Switch printing off in *Settings → Print a bill* to get a
+  quick check instead.
+* **Money moments**: a transfer runs a line of dots from one account to the other. Back on Home
+  the balance rolls to its new value like a fine mechanical counter (only the digits that changed
+  move, each on a faint tile; income counts up), the budget bar follows, and the new transaction
+  slides into the list. All of it plays only after the transaction is stored and is skipped when
+  animations are off.
 * **No touch highlight**: nothing flashes grey when you tap. Whatever you touch presses in
   slightly and springs back.
 * Origin-aware motion: accounts and transactions morph into their detail screens; dialogs
@@ -303,7 +308,7 @@ gh release create vX.Y.Z MNYBOXD.apk SHA256SUMS.txt --generate-notes
 Automated tests run on the JVM (Robolectric). Before each public release, download `MNYBOXD.apk`
 on a real phone and install it from the browser or file manager (this is the path Play Protect
 checks), then check: first launch and onboarding; adding an expense, income, transfer and
-refund; the coin animation and balances on Accounts; voice entry (allow and deny the microphone);
+refund; the bill printing (also from a widget, and with it switched off) and balances on Accounts; voice entry (allow and deny the microphone);
 creating and restoring an encrypted backup; the Quick Settings tile; the "Add expense" app icon;
 dragging a dock tab to a new place and restarting the app; every theme; daily, weekly and
 monthly budgets (Home, Budgets, the bell and the Monthly overview widget, before and after

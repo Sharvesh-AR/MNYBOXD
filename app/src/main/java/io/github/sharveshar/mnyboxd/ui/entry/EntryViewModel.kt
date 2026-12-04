@@ -28,9 +28,11 @@ import io.github.sharveshar.mnyboxd.domain.voice.VoiceAccount
 import io.github.sharveshar.mnyboxd.domain.voice.VoiceCategory
 import io.github.sharveshar.mnyboxd.domain.voice.VoiceIssue
 import io.github.sharveshar.mnyboxd.domain.voice.VoiceParser
+import io.github.sharveshar.mnyboxd.ui.bill.Bill
 import io.github.sharveshar.mnyboxd.ui.common.AccountUi
 import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
 import io.github.sharveshar.mnyboxd.ui.navigation.EntryRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -87,7 +89,7 @@ data class EntryUiState(
 }
 
 sealed interface EntryEvent {
-    /** Sent only after the database transaction committed. Carries what was saved, for the coin animation. */
+    /** Sent only after the database transaction committed. Carries what was saved, for the confirmation. */
     data class Saved(
         val alert: BudgetAlert?,
         val wasEdit: Boolean,
@@ -95,6 +97,8 @@ sealed interface EntryEvent {
         val amountPaise: Long,
         val accountId: Long?,
         val toAccountId: Long?,
+        /** The bill to print; null for edits and transfers, or when bills are switched off. */
+        val bill: Bill? = null,
     ) : EntryEvent
 }
 
@@ -132,7 +136,7 @@ class EntryViewModel(
         form,
         accountsFlow,
         // Recently used order is read once per Quick Add: saving must not reshuffle the chips
-        // behind the coin animation. The next Quick Add picks up the new order.
+        // behind the confirmation. The next Quick Add picks up the new order.
         combine(categoriesFlow, repos.categories.observeRecentlyUsed(TransactionType.EXPENSE).take(1), repos.categories.observeRecentlyUsed(TransactionType.INCOME).take(1)) { c, re, ri -> Triple(c, re, ri) },
         combine(errors, saving, refundInfo, loadFailed) { e, s, r, l -> listOf(e, s, r, l) },
     ) { f, accountRows, (cats, recentExpense, recentIncome), misc ->
@@ -374,14 +378,26 @@ class EntryViewModel(
                         if (f.type == TransactionType.EXPENSE && f.accountId != null) {
                             runCatching { prefs.rememberPaymentChoice(f.accountId, f.channel, f.provider) }
                         }
-                        _events.send(EntryEvent.Saved(r.alert, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId))
+                        _events.send(EntryEvent.Saved(r.alert, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.id, f)))
                     }
-                    is SaveResult.Duplicate -> _events.send(EntryEvent.Saved(null, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId))
+                    is SaveResult.Duplicate -> _events.send(EntryEvent.Saved(null, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.existingId, f)))
                     is SaveResult.Invalid -> errors.value = r.errors
                 }
             } finally {
                 saving.value = false
             }
+        }
+    }
+
+    /** Read back from the database, so the bill says what was stored. Never gets in the way of a save. */
+    private suspend fun billFor(id: Long, f: EntryForm): Bill? {
+        if (f.editId != null || f.type == TransactionType.TRANSFER) return null
+        return try {
+            if (prefs.preferences.first().billsEnabled) repos.transactions.observeRow(id).first()?.let { Bill.from(it) } else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
     }
 

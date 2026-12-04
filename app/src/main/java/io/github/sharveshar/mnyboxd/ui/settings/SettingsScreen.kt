@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -194,6 +195,22 @@ fun SettingsScreen(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Group("Appearance")
                 SettingRow(Icons.Rounded.Palette, "Themes", prefs.theme.describe(Mnyboxd.colors.palette.theme), chevron = true, onClick = onThemes)
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Switch) { viewModel.setBillsEnabled(!prefs.billsEnabled) }.heightIn(min = 64.dp).padding(horizontal = Space.gutter, vertical = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = Mnyboxd.colors.muted)
+                    Spacer(Modifier.width(Space.lg))
+                    Column(Modifier.weight(1f)) {
+                        Text("Print a bill", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Plays when you add an expense, income or refund. When it's off you get a quick check instead.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Mnyboxd.colors.muted,
+                        )
+                    }
+                    Switch(checked = prefs.billsEnabled, onCheckedChange = null)
+                }
 
                 Group("Shortcuts")
                 SettingRow(

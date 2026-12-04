@@ -174,6 +174,11 @@ import io.github.sharveshar.mnyboxd.ui.accounts.AccountEditScreen
 import io.github.sharveshar.mnyboxd.ui.accounts.AccountEditViewModel
 import io.github.sharveshar.mnyboxd.ui.accounts.AccountsScreen
 import io.github.sharveshar.mnyboxd.ui.accounts.AccountsViewModel
+import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.bill.Bill
+import io.github.sharveshar.mnyboxd.ui.bill.BillPrinter
+import io.github.sharveshar.mnyboxd.ui.bill.BillPrinterHost
+import io.github.sharveshar.mnyboxd.ui.bill.LocalBillPrinter
 import io.github.sharveshar.mnyboxd.ui.budgets.BudgetsScreen
 import io.github.sharveshar.mnyboxd.ui.budgets.BudgetsViewModel
 import io.github.sharveshar.mnyboxd.ui.components.LocalSharedTransitionScope
@@ -252,7 +257,9 @@ import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailScreen
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailViewModel
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsScreen
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsViewModel
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 
@@ -343,10 +350,13 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     val snackbar = remember { SnackbarHostState() }
     val shellScope = rememberCoroutineScope()
     val messages = remember { AppMessages(snackbar, shellScope) }
+    val printer = remember { BillPrinter() }
 
     fun openQuickAdd(route: EntryRoute) {
         // One Quick Add at a time: repeated taps or launches never stack sheets.
         if (nav.currentBackStackEntry?.destination?.hasRoute(EntryRoute::class) == true) return
+        // A bill still on show makes way for the next one.
+        printer.file()
         nav.navigate(route) { launchSingleTop = true }
     }
 
@@ -370,7 +380,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     }
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalSheetMotion provides sheetMotion, LocalAppMessages provides messages, LocalAddButtonSlot provides addSlot) {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalSheetMotion provides sheetMotion, LocalAppMessages provides messages, LocalAddButtonSlot provides addSlot, LocalBillPrinter provides printer) {
             val background = MaterialTheme.colorScheme.background
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 // The app recedes slightly while Quick Add is open (driven by the sheet's own motion).
@@ -661,7 +671,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     GlidingAddButton(
                         slot = addSlot,
                         onHome = onHome,
-                        visible = topLevel,
+                        // On Home it would sit right behind the bill's own Add more, so it steps aside for it.
+                        visible = topLevel && !(onHome && printer.job != null),
                         corner = PaddingValues(end = DockMargin + Space.xs, bottom = bandHeight + Space.md),
                         motion = sheetMotion,
                         onAdd = { openQuickAdd(EntryRoute()) },
@@ -671,17 +682,29 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     // notification permission once, or the Data Safety reminder when it's due.
                     val sheetClosed by remember { derivedStateOf { sheetMotion.progress == 0f } }
                     HomeReminders(
-                        active = reminders && onHome && sheetClosed && top?.destination !is FloatingWindow,
+                        active = reminders && onHome && sheetClosed && printer.job == null && top?.destination !is FloatingWindow,
                         onExportBackup = {
                             DataSafety.requestExport()
                             nav.navigate(SettingsRoute) { launchSingleTop = true }
                         },
                     )
                 }
+                // The bill for what was just added, above everything else on this screen.
+                BillPrinterHost(
+                    printer,
+                    onAddMore = { openQuickAdd(it.nextEntry()) },
+                    bottomInset = if (topLevel) bandHeight else navInset,
+                )
             }
         }
     }
 }
+
+/** "Add more": the same kind of entry again, on the same account. */
+fun Bill.nextEntry() = EntryRoute(
+    type = (if (type == TransactionType.INCOME) TransactionType.INCOME else TransactionType.EXPENSE).name,
+    accountId = accountId,
+)
 
 private val sheetDialog = DialogProperties(
     usePlatformDefaultWidth = false,
@@ -739,6 +762,17 @@ private fun BottomDock(
     val c = Mnyboxd.colors
     val haptics = LocalHapticFeedback.current
     val reduced = LocalReducedMotion.current
+    // Activity is where bills go: the printer aims at it, and it gives a little jump as each arrives.
+    val printer = LocalBillPrinter.current
+    val catch = remember { Animatable(0f) }
+    LaunchedEffect(printer) {
+        if (printer == null || reduced) return@LaunchedEffect
+        snapshotFlow { printer.landed }.drop(1).collectLatest {
+            catch.snapTo(1f)
+            catch.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = 420f))
+        }
+    }
+    DisposableEffect(printer) { onDispose { printer?.activityTab = null } }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val select by rememberUpdatedState(onSelect)
     val reorder by rememberUpdatedState(onReorder)
@@ -825,6 +859,7 @@ private fun BottomDock(
                     Modifier
                         .align(Alignment.CenterStart)
                         .offset { IntOffset((if (isDragged) liveX(tabKey) ?: 0f else x.value).roundToInt(), 0) }
+                        .then(if (tabKey == AppTab.ACTIVITY && printer != null) Modifier.onGloballyPositioned { printer.activityTab = it } else Modifier)
                         .zIndex(if (isDragged) 1f else 0f)
                         .width(slot)
                         .fillMaxHeight()
@@ -914,7 +949,11 @@ private fun BottomDock(
                         if (isSelected) tab.selectedIcon else tab.icon,
                         contentDescription = null,
                         tint = tint,
-                        modifier = Modifier.size(24.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                        modifier = Modifier.size(24.dp).graphicsLayer {
+                            val s = if (tabKey == AppTab.ACTIVITY) scale + 0.42f * catch.value else scale
+                            scaleX = s
+                            scaleY = s
+                        },
                     )
                 }
             }

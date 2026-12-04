@@ -57,6 +57,8 @@ data class UserPreferences(
     val dataSafetySince: Long? = null,
     /** The first-time tour is due: set when setup finishes on this phone, cleared when it's done or skipped. */
     val tourPending: Boolean = false,
+    /** Print a bill after adding an expense, income or refund. On unless switched off. */
+    val billsEnabled: Boolean = true,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = StableNames.PREFERENCES_FILE)
@@ -90,6 +92,7 @@ class PreferencesRepository(private val context: Context) {
         val dataSafetyShownAt = longPreferencesKey("data_safety_shown_at")
         val dataSafetySince = longPreferencesKey("data_safety_since")
         val tourPending = booleanPreferencesKey("tour_pending")
+        val billsEnabled = booleanPreferencesKey("bills_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data
@@ -112,6 +115,7 @@ class PreferencesRepository(private val context: Context) {
                 dataSafetyShownAt = p[Keys.dataSafetyShownAt],
                 dataSafetySince = p[Keys.dataSafetySince],
                 tourPending = p[Keys.tourPending] ?: false,
+                billsEnabled = p[Keys.billsEnabled] ?: true,
             )
         }
 
@@ -144,6 +148,7 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setDataSafetyShownAt(millis: Long) = context.dataStore.edit { it[Keys.dataSafetyShownAt] = millis }
     /** Starts the Data Safety clock the first time it's checked; later calls change nothing. */
     suspend fun startDataSafetyClock(millis: Long) = context.dataStore.edit { if (it[Keys.dataSafetySince] == null) it[Keys.dataSafetySince] = millis }
+    suspend fun setBillsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.billsEnabled] = enabled }
     suspend fun setTourPending(pending: Boolean) = context.dataStore.edit { it[Keys.tourPending] = pending }
 
     /** Saves the dock's tab order, normalised so every tab is stored exactly once. */

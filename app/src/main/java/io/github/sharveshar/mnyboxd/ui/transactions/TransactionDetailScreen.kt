@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +60,8 @@ import io.github.sharveshar.mnyboxd.ui.components.LocalAppMessages
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import androidx.compose.ui.platform.LocalContext
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.bill.Bill
+import io.github.sharveshar.mnyboxd.ui.bill.BillPaper
 import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.components.CategoryIcons
 import io.github.sharveshar.mnyboxd.ui.components.DetailRow
@@ -129,6 +133,8 @@ fun TransactionDetailScreen(
     val haptics = LocalHapticFeedback.current
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val deleteAnchor = rememberOriginAnchor()
+    var showBill by rememberSaveable { mutableStateOf(false) }
+    val billAnchor = rememberOriginAnchor()
     val messages = LocalAppMessages.current
     val container = LocalAppContainer.current ?: LocalContext.current.appContainer
     LaunchedEffect(Unit) {
@@ -154,6 +160,12 @@ fun TransactionDetailScreen(
     ) {
         Row(Modifier.fillMaxWidth().padding(Space.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+            Spacer(Modifier.weight(1f))
+            if (state.row != null) {
+                IconButton(onClick = { showBill = true }, modifier = Modifier.originAnchor(billAnchor)) {
+                    Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = "View bill")
+                }
+            }
         }
         val row = state.row
         if (row == null) {
@@ -241,6 +253,15 @@ fun TransactionDetailScreen(
             IconButton(onClick = { confirmDelete = true }, modifier = Modifier.originAnchor(deleteAnchor)) {
                 Icon(Icons.Rounded.Delete, contentDescription = "Delete transaction", tint = Mnyboxd.colors.negative)
             }
+        }
+    }
+
+    // Every transaction keeps its bill, always up to date with the record.
+    OriginPopup(visible = showBill && state.row != null, anchor = billAnchor, onDismissRequest = { showBill = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
+            state.row?.let { row -> BillPaper(remember(row) { Bill.from(row) }) }
+            Spacer(Modifier.height(Space.md))
+            TextButton(onClick = { showBill = false }) { Text("Close") }
         }
     }
 

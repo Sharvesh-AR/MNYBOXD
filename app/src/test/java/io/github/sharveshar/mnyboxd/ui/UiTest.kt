@@ -265,9 +265,9 @@ class UiTest {
         compose.onNodeWithContentDescription("0").performClick()
         compose.onNodeWithContentDescription("Decimal point").performClick()
         compose.onNodeWithContentDescription("5").performClick()
-        compose.onNodeWithText("Food & Dining").performClick()
+        pickFood()
         // Step the clock by hand: an auto-advancing clock would play the whole save animation
-        // (coin, confirmation, sheet closing) inside a single wait and never show the confirmation.
+        // (sheet closing, bill, flight to Activity) inside a single wait and never show the bill.
         compose.mainClock.autoAdvance = false
         sheetButton("Add Expense").performClick()
         // The confirmation shows only after the transaction is committed, worded from what was saved.
@@ -281,6 +281,90 @@ class UiTest {
         // Then Quick Add closes by itself and the dashboard is back, with no second sheet.
         compose.waitUntil(5_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 }
         onHome()
+    }
+
+    private val bill = hasContentDescription("Expense Added!", substring = true)
+    private fun billShown() = compose.onAllNodes(bill).fetchSemanticsNodes().isNotEmpty()
+    private fun sheetOpen() = compose.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1
+
+    /** Picks Food & Dining in Quick Add, once the sheet's tiles have loaded (a slow machine can be a moment behind). */
+    private fun pickFood() {
+        val tile = androidx.compose.ui.test.hasText("Food & Dining") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        compose.waitUntil(5_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(tile).performClick()
+    }
+
+    /** Adds a ₹5 food expense through Quick Add and stops the clock once its confirmation is up. */
+    private fun addFiveRupees() {
+        compose.onNodeWithContentDescription("5").performClick()
+        pickFood()
+        compose.mainClock.autoAdvance = false
+        sheetButton("Add Expense").performClick()
+        stepUntil(5_000) { billShown() }
+    }
+
+    @Test fun `add more opens the next entry without waiting for the bill to leave`() {
+        launchApp()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        compose.waitForIdle()
+        addFiveRupees()
+        stepUntil(3_000) { !sheetOpen() }
+        stepUntil(3_000) { runCatching { compose.onNodeWithText("Add more").assertIsEnabled() }.isSuccess }
+        assertTrue(billShown())
+        compose.onNodeWithText("Add more").performClick()
+        stepUntil(1_000) { sheetOpen() }
+        stepUntil(1_500) { !billShown() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        addFiveRupees()
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { !sheetOpen() && !billShown() }
+        assertEquals(2, runBlocking { db.transactionDao().getAll() }.size)
+    }
+
+    @Test fun `the app stays usable under a bill, and a tap on the bill sends it off early`() {
+        launchApp()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        compose.waitForIdle()
+        addFiveRupees()
+        stepUntil(3_000) { !sheetOpen() }
+        compose.onNode(dockTab("Accounts")).performClick()
+        stepUntil(2_000) { compose.onAllNodesWithText("Net worth").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(billShown())
+        compose.onNode(bill).performTouchInput { down(center); advanceEventTime(60); up() }
+        // Well before the bill's own time is up.
+        stepUntil(900) { !billShown() }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun `bills can be switched off in settings, and a transaction keeps its bill either way`() {
+        try {
+            launchApp()
+            compose.onNodeWithContentDescription("Settings").performClick()
+            shown("Print a bill")
+            compose.onNodeWithText("Print a bill").performClick()
+            stepUntil(5_000) { !savedPreferences().billsEnabled }
+            compose.onNodeWithContentDescription("Back").performClick()
+            onHome()
+            compose.onNodeWithContentDescription("Add expense").performClick()
+            compose.waitForIdle()
+            addFiveRupees()
+            // The quick confirmation in the sheet, and no bill.
+            assertTrue(compose.onAllNodesWithText("Add more").fetchSemanticsNodes().isEmpty())
+            compose.mainClock.autoAdvance = true
+            compose.waitUntil(5_000) { !sheetOpen() }
+            assertTrue(compose.onAllNodesWithText("Add more").fetchSemanticsNodes().isEmpty())
+
+            compose.onNode(dockTab("Activity")).performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Food & Dining", substring = true) or androidx.compose.ui.test.hasText("Food & Dining")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(hasContentDescription("Food & Dining", substring = true) or androidx.compose.ui.test.hasText("Food & Dining")).onLast().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("View bill").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Expense bill", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodesWithText("₹5.00", substring = true).fetchSemanticsNodes().isNotEmpty())
+        } finally {
+            runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setBillsEnabled(true) } }
+        }
     }
 
     @Test fun `quick add validation blocks empty and categoryless entries`() {
