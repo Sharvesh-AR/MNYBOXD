@@ -3,13 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +19,6 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.sharveshar.mnyboxd.shortcut.ShortcutSettings
@@ -54,28 +50,14 @@ internal fun ShortcutsSection() {
     }
 
     Group("Phone gestures")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Switch) {
-                ShortcutSettings.setAppIconOn(context, !iconOn)
-                iconOn = ShortcutSettings.isAppIconOn(context)
-            }
-            .heightIn(min = 64.dp)
-            .padding(horizontal = Space.gutter, vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
+    SwitchRow(
+        Icons.Rounded.AppShortcut,
+        "“Add expense” app icon",
+        "Adds an icon that opens Quick Add. Pick it in your phone’s gesture settings, such as back tap or double-pressing the side key, if your phone has them.",
+        checked = iconOn,
     ) {
-        Icon(Icons.Rounded.AppShortcut, contentDescription = null, tint = Mnyboxd.colors.muted)
-        Spacer(Modifier.width(Space.lg))
-        Column(Modifier.weight(1f)) {
-            Text("“Add expense” app icon", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Adds an icon that opens Quick Add. Pick it in your phone’s gesture settings, such as back tap or double-pressing the side key, if your phone has them.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Mnyboxd.colors.muted,
-            )
-        }
-        Switch(checked = iconOn, onCheckedChange = null)
+        ShortcutSettings.setAppIconOn(context, it)
+        iconOn = ShortcutSettings.isAppIconOn(context)
     }
 }
 

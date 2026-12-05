@@ -25,12 +25,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import io.github.sharveshar.mnyboxd.reminders.DataSafety
@@ -39,6 +42,7 @@ import io.github.sharveshar.mnyboxd.ui.components.OriginPopup
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 import io.github.sharveshar.mnyboxd.ui.theme.Space
+import io.github.sharveshar.mnyboxd.ui.update.UpdatePopup
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -48,7 +52,9 @@ import java.time.ZoneId
 /**
  * What Home may ask, at most one thing per app session, a moment after Home settles and never
  * while Quick Add is open ([active] false): first, once ever, Android 13+'s notification
- * permission for Expense Check-in; otherwise the Data Safety reminder when it's due.
+ * permission for Expense Check-in; then a new version of MNYBOXD, if the daily check finds one; then
+ * the Data Safety reminder when it's due. A new version may also come up later in a long session,
+ * when the user returns to Home on another day.
  */
 @Composable
 fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
@@ -56,12 +62,20 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
     val container = LocalAppContainer.current ?: context.appContainer
     val scope = rememberCoroutineScope()
     var safety by remember { mutableStateOf(false) }
+    var update by rememberSaveable { mutableStateOf(false) }
+    val found by container.updater.state.collectAsStateWithLifecycle()
+    var askedOn by remember { mutableStateOf<LocalDate?>(null) }
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         scope.launch { runCatching { ExpenseCheckIn.schedule(context) } }
     }
 
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(active && resumed) {
+        if (!active || !resumed || safety || update) return@LaunchedEffect
         delay(1_200)
         val prefs = container.preferences.preferences.first()
         val now = System.currentTimeMillis()
@@ -71,8 +85,21 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         if (askNotifications) {
             if (!DataSafety.claimSession()) return@LaunchedEffect
+            askedOn = LocalDate.now()
             container.preferences.setNotificationPermissionAsked()
             runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            return@LaunchedEffect
+        }
+
+        // Back from Android's permission question: that was today's ask.
+        if (askedOn == LocalDate.now()) return@LaunchedEffect
+
+        val release = container.updater.findOffer()
+        if (release != null) {
+            DataSafety.claimSession()
+            // Counted as shown straight away: Remind me later, Back or a tap outside all wait the full interval.
+            update = true
+            container.preferences.setUpdateOffered(release.version)
             return@LaunchedEffect
         }
 
@@ -95,6 +122,8 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
         }
     }
 
+    // (The release is gone if Android restarted the app behind the pop-up; Home's arrow is still there.)
+    UpdatePopup(visible = update && found.release != null, anchor = null, onClose = { update = false })
     DataSafetyPopup(
         visible = safety,
         onExport = { safety = false; onExportBackup() },

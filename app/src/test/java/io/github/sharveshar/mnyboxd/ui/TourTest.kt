@@ -119,5 +119,7 @@ class TourTest {
         compose.mainClock.advanceTimeBy(1_000)
         assertTrue(gone("Your money. Your control."))
         assertTrue(gone("Skip"))
+        // Home has finished loading, so closing the database afterwards can't interrupt it.
+        waitFor("Nothing spent today")
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,8 @@ import java.util.Locale
 /**
  * The "Software update" pop-up: what's new in the latest release, then a download bar, then
  * Android's installer. It grows out of [anchor] (the Settings row or the arrow on Home). It
- * shows whatever [AppUpdater] is doing; the caller starts a check when it opens it.
+ * shows whatever [AppUpdater] is doing; the caller starts a check when it opens it. With no [anchor]
+ * it's the one Home opens by itself, for a release a daily check has already found.
  */
 @Composable
 fun UpdatePopup(visible: Boolean, anchor: OriginAnchor?, onClose: () -> Unit) {
@@ -75,6 +77,10 @@ fun UpdatePopup(visible: Boolean, anchor: OriginAnchor?, onClose: () -> Unit) {
     // Keep showing the last state while the pop-up closes, rather than flashing a reset.
     var shown by remember { mutableStateOf(live) }
     if (visible) shown = live
+    DisposableEffect(visible) {
+        if (visible) updater.popupOpen = true
+        onDispose { if (visible) updater.popupOpen = false }
+    }
 
     // "Install unknown apps" has to be allowed once; carry on to the installer on return.
     var waitingForPermission by remember { mutableStateOf(false) }

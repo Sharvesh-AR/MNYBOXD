@@ -367,7 +367,7 @@ private fun MarkPaidPopup(
                     Text("Add it to my expenses", style = MaterialTheme.typography.bodyLarge)
                     Text("Quick Add opens filled in. Nothing is saved until you tap Save.", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
                 }
-                Spacer(Modifier.width(Space.sm))
+                Spacer(Modifier.width(Space.xl))
                 Switch(checked = record, onCheckedChange = null)
             }
             Spacer(Modifier.height(Space.lg))

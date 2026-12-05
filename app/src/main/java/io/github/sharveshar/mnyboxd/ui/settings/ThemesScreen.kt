@@ -116,7 +116,7 @@ private fun FollowSystemRow(on: Boolean, onChange: (Boolean) -> Unit) {
                 color = Mnyboxd.colors.muted,
             )
         }
-        Spacer(Modifier.width(Space.md))
+        Spacer(Modifier.width(Space.xl))
         Switch(checked = on, onCheckedChange = null)
     }
 }

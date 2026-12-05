@@ -51,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,6 +90,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -195,22 +195,12 @@ fun SettingsScreen(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Group("Appearance")
                 SettingRow(Icons.Rounded.Palette, "Themes", prefs.theme.describe(Mnyboxd.colors.palette.theme), chevron = true, onClick = onThemes)
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Switch) { viewModel.setBillsEnabled(!prefs.billsEnabled) }.heightIn(min = 64.dp).padding(horizontal = Space.gutter, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = Mnyboxd.colors.muted)
-                    Spacer(Modifier.width(Space.lg))
-                    Column(Modifier.weight(1f)) {
-                        Text("Print a bill", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Plays when you add an expense, income or refund. When it's off you get a quick check instead.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Mnyboxd.colors.muted,
-                        )
-                    }
-                    Switch(checked = prefs.billsEnabled, onCheckedChange = null)
-                }
+                SwitchRow(
+                    Icons.AutoMirrored.Rounded.ReceiptLong,
+                    "Print a bill",
+                    "Each time you add an expense, income or refund",
+                    checked = prefs.billsEnabled,
+                ) { viewModel.setBillsEnabled(it) }
 
                 Group("Shortcuts")
                 SettingRow(
@@ -223,45 +213,27 @@ fun SettingsScreen(
                 SettingRow(Icons.Rounded.Widgets, "Home-screen widgets", "Quick Add, Add income, monthly overview and spending trend", chevron = true, onClick = onWidgets)
 
                 Group("Notifications")
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Switch) { if (prefs.checkInEnabled && !notificationsAllowed) allowNotifications() else setCheckIn(!prefs.checkInEnabled) }
-                        .heightIn(min = 64.dp)
-                        .padding(horizontal = Space.gutter, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Notifications, contentDescription = null, tint = Mnyboxd.colors.muted)
-                    Spacer(Modifier.width(Space.lg))
-                    Column(Modifier.weight(1f)) {
-                        Text("Expense Check-in", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (prefs.checkInEnabled && !notificationsAllowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them."
-                            else "Get a daily reminder to record expenses.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Mnyboxd.colors.muted,
-                        )
-                    }
-                    Switch(checked = prefs.checkInEnabled, onCheckedChange = { setCheckIn(it) })
-                }
+                SwitchRow(
+                    Icons.Rounded.Notifications,
+                    "Expense Check-in",
+                    if (prefs.checkInEnabled && !notificationsAllowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them."
+                    else "Get a daily reminder to record expenses.",
+                    checked = prefs.checkInEnabled,
+                    // While Android blocks notifications, the row fixes that and only the toggle switches it off.
+                    onSwitch = { setCheckIn(it) },
+                ) { if (prefs.checkInEnabled && !notificationsAllowed) allowNotifications() else setCheckIn(it) }
 
                 Group("Privacy")
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Switch) { viewModel.setSecureScreen(!prefs.secureScreen) }.heightIn(min = 64.dp).padding(horizontal = Space.gutter, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.VisibilityOff, contentDescription = null, tint = Mnyboxd.colors.muted)
-                    Spacer(Modifier.width(Space.lg))
-                    Column(Modifier.weight(1f)) {
-                        Text("Hide app contents", style = MaterialTheme.typography.bodyLarge)
-                        Text("Blocks screenshots and blurs MNYBOXD in recent apps", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
-                    }
-                    Switch(checked = prefs.secureScreen, onCheckedChange = null)
-                }
+                SwitchRow(
+                    Icons.Rounded.VisibilityOff,
+                    "Hide app contents",
+                    "Blocks screenshots and blurs MNYBOXD in recent apps",
+                    checked = prefs.secureScreen,
+                ) { viewModel.setSecureScreen(it) }
                 SettingRow(
                     Icons.Rounded.Lock,
                     "Your data stays on this phone",
-                    "Encrypted on-device database. No account, no ads or trackers, and MNYBOXD goes online only when you tap Check for updates. Android cloud backup is turned off for MNYBOXD, so uninstalling the app deletes your data: export a backup below first, and import it after you reinstall.",
+                    "Encrypted on-device database. No account, no ads or trackers, and MNYBOXD goes online only to look for its own updates. Android cloud backup is turned off for MNYBOXD, so uninstalling the app deletes your data: export a backup below first, and import it after you reinstall.",
                 )
 
                 Group("Data management")
@@ -290,12 +262,18 @@ fun SettingsScreen(
                 SettingRow(
                     Icons.Rounded.SystemUpdate,
                     "Check for updates",
-                    if (newer != null) "MNYBOXD $newer is available" else "You have ${BuildConfig.VERSION_NAME.substringBefore('-')}. Goes online only when you tap",
+                    if (newer != null) "MNYBOXD $newer is available" else "You have ${BuildConfig.VERSION_NAME.substringBefore('-')}",
                     Modifier.originAnchor(updateAnchor),
                 ) {
                     showUpdate = true
                     updater.check()
                 }
+                SwitchRow(
+                    Icons.Rounded.NewReleases,
+                    "Tell me about updates",
+                    "Looks on GitHub once a day when you open MNYBOXD",
+                    checked = prefs.autoUpdateCheck,
+                ) { viewModel.setAutoUpdateCheck(it) }
                 Spacer(Modifier.height(Space.xxxl))
                 BrandFooter()
                 Spacer(Modifier.height(Space.xl))
@@ -458,6 +436,7 @@ private fun SettingRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (destructive) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
         }
+        if (chevron) Spacer(Modifier.width(Space.md))
         if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Mnyboxd.colors.muted)
     }
 }

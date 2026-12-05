@@ -74,7 +74,7 @@ fun HomeHeader(alertCount: Int, bell: OriginAnchor, onAlerts: () -> Unit, onSett
     val updater = container.updater
     val known by remember(container) { container.preferences.preferences.map { it.updateAvailable } }.collectAsStateWithLifecycle(null)
     val live by updater.state.collectAsStateWithLifecycle()
-    // Shown after a check found a newer version, until it's installed. Never checks by itself.
+    // Shown after a check found a newer version, until it's installed.
     val update = known?.let { Releases.isNewer(it, BuildConfig.VERSION_NAME) } == true ||
         live.step is UpdateState.Step.Available || live.step is UpdateState.Step.Downloading || live.step is UpdateState.Step.Ready
     val updateAnchor = rememberOriginAnchor()

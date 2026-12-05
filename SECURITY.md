@@ -24,7 +24,7 @@ update.
 
 | Area | Approach |
 |---|---|
-| Network | Used **only** for *Settings → Check for updates*, and only when the user taps it (or the update arrow it leaves on Home). Requests go to GitHub over HTTPS and carry no identifiers or data; nothing runs in the background. A restrictive Network Security Config (cleartext disabled, system CAs only) applies, and the updater refuses any host other than GitHub's. See *In-app updates* below. |
+| Network | Used **only** for MNYBOXD's own updates: a look for a new release at most once a day while Home is open (2.13+; *Settings → Tell me about updates* switches it off), and when the user taps *Check for updates*. Downloads start only when the user asks. Requests go to GitHub over HTTPS and carry no identifiers or data (GitHub sees the phone's IP address, as any website does); nothing runs in the background. A restrictive Network Security Config (cleartext disabled, system CAs only) applies, and the updater refuses any host other than GitHub's. See *In-app updates* below. |
 | Accounts / sign-in | None. No server, no cloud sync, no bank or UPI integration. MNYBOXD never moves money. |
 | Database | Room on **SQLCipher 4.20.0** (AES-256, per-page HMAC). The whole database file is encrypted. |
 | Database key | 256 random bits from `SecureRandom`, wrapped with an **AES-256-GCM key held in Android Keystore** (non-exportable; hardware-backed where the device supports it). Only the wrapped key is written to disk, in `noBackupFilesDir`. Never stored in SharedPreferences, DataStore or source code; never logged. |
@@ -98,7 +98,7 @@ No custom algorithms.
 Library-declared: `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is a signature-level permission
 added by AndroidX Core to protect its own runtime receivers; it grants nothing to other apps.
 
-| `INTERNET` | *Settings → Check for updates* (2.9+). | Used only when the user taps it. Reads the latest release from `api.github.com` and downloads its files from GitHub. |
+| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` at most once a day while the app is open (2.13+, can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
 | `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
 
 | `POST_NOTIFICATIONS` | Expense Check-in (2.10+). | At most one local notification a day, about 7 PM, only on a day with no expense recorded. Android 13+ asks once; Settings never prompts again after a refusal. |
@@ -109,8 +109,14 @@ device-admin permissions.
 
 ### In-app updates
 
-*Settings → Check for updates* is the only code that goes online, and it does so only when the
-user taps it. It fetches `https://api.github.com/repos/Sharvesh-AR/MNYBOXD/releases/latest`
+The updater is the only code that goes online. It looks for a new release in two cases: when the
+user taps *Settings → Check for updates* (or the arrow on Home), and, since 2.13, by itself while
+Home is open, at most once per calendar day after a successful check. If there's a newer version,
+Home shows the update pop-up, then not again for that version for three days. Failed checks are
+silent. *Settings → Tell me about updates* switches the daily check off; nothing ever runs in the
+background, and the APK is downloaded and installed only when the user taps to do so.
+
+It fetches `https://api.github.com/repos/Sharvesh-AR/MNYBOXD/releases/latest`
 (no token, no identifiers beyond a fixed `User-Agent`), and accepts `MNYBOXD.apk`,
 `SHA256SUMS.txt` and an optional picture only from this repository's release downloads.
 Redirects are followed manually and only to GitHub's hosts (`github.com`, `*.githubusercontent.com`).

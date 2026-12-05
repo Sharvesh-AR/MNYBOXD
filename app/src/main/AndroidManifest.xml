@@ -6,10 +6,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!--
-      Settings → Check for updates, and nothing else: only when the user taps it, MNYBOXD asks
-      GitHub for its latest release and downloads MNYBOXD.apk, then hands the file to Android's
-      installer (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is sent and
-      nothing runs in the background. See AppUpdater and SECURITY.md.
+      MNYBOXD's own updates, and nothing else: once a day while the app is open (Settings → Tell me
+      about updates) and when the user taps Check for updates, it asks GitHub for its latest release.
+      Only when the user says so does it download MNYBOXD.apk and hand the file to Android's installer
+      (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is sent and nothing
+      runs in the background. See AppUpdater and SECURITY.md.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

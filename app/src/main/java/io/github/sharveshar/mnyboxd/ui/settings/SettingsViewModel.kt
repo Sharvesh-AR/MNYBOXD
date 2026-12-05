@@ -66,6 +66,7 @@ class SettingsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setSecureScreen(enabled: Boolean) = viewModelScope.launch { prefs.setSecureScreen(enabled) }
     fun setBillsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBillsEnabled(enabled) }
+    fun setAutoUpdateCheck(enabled: Boolean) = viewModelScope.launch { prefs.setAutoUpdateCheck(enabled) }
     fun consumeMessage() { _message.value = null }
 
     fun holdPassword(password: CharArray) {

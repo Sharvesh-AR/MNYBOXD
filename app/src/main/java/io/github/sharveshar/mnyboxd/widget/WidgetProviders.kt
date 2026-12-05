@@ -17,6 +17,7 @@ import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emptyFlow
@@ -140,6 +141,8 @@ object WidgetUpdater {
                             repos.transactions.observeCount(),
                             container.preferences.preferences.map { it.theme to it.onboardingDone },
                         ) { a, b, c, t -> listOf(a, b, c, t) }
+                            // The database was closed under us (reset, restore). The next Ready state starts again.
+                            .catch { }
                     }
                 }
                 .debounce(500)

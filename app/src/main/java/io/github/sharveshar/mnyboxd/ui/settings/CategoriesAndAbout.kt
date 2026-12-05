@@ -272,7 +272,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(Space.xl))
             AboutBlock(
                 "Privacy",
-                "MNYBOXD works offline. It goes online only when you tap Check for updates, and then only to GitHub, to see whether there's a newer version and download it. Nothing about you or your money is sent. " +
+                "MNYBOXD works offline. It goes online only to GitHub, to see whether there's a newer MNYBOXD: once a day when you open it (switch that off in Settings) and when you tap Check for updates. An update is downloaded only when you say so. Nothing about you or your money is sent. " +
                     "There is no account, no analytics, no ads and no tracking. " +
                     "Your records are stored in an encrypted database on this phone, protected by a key held in Android Keystore.",
             )

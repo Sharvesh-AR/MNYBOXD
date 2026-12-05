@@ -42,14 +42,14 @@ class Repositories(db: MnyboxdDatabase) {
 }
 
 /** Minimal manual dependency container; avoids a DI framework dependency. */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, private val testUpdater: AppUpdater? = null) {
     private val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val databaseManager = DatabaseManager(context.applicationContext)
     val preferences = PreferencesRepository(context.applicationContext)
 
-    /** Settings → Check for updates. Goes online only when the user asks. */
-    val updater by lazy { AppUpdater(appContext, appScope, preferences) }
+    /** Looks for new versions of MNYBOXD: once a day on Home (can be switched off) and when the user asks. */
+    val updater by lazy { testUpdater ?: AppUpdater(appContext, appScope, preferences) }
 
     @Volatile private var cached: Pair<MnyboxdDatabase, Repositories>? = null
 

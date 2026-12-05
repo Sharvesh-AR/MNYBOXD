@@ -55,8 +55,8 @@ class ManifestPolicyTest {
         assertEquals(emptyList<String>(), servicesGuardedBy(Manifest.permission.BIND_ACCESSIBILITY_SERVICE))
     }
 
-    @Test fun `requests only the microphone, what Check for updates needs and Expense Check-in's notifications`() {
-        // Voice entry needs the microphone; Check for updates needs internet (only when tapped) and
+    @Test fun `requests only the microphone, what its updates need and Expense Check-in's notifications`() {
+        // Voice entry needs the microphone; looking for and fetching updates needs internet and
         // the right to hand the downloaded APK to Android's installer; Expense Check-in posts one
         // notification a day and resets its alarm after a restart. Anything new here needs a
         // reason in SECURITY.md (library-added ones included, as this reads the merged manifest).

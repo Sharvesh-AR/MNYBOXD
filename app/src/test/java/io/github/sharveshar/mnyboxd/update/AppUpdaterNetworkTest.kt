@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -61,6 +62,21 @@ class AppUpdaterNetworkTest {
             // own message). The final "is it this app" check can't pass here: the test app's package
             // name ends in ".debug", and Robolectric can't run Android's APK signature reader.
             assertTrue(step.toString(), step is UpdateState.Step.Ready || (step is UpdateState.Step.Failed && step.message.startsWith("This file isn't a MNYBOXD update")))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun `the daily check finds the latest release by itself`() {
+        assumeTrue("Set MNYBOXD_NETWORK_TESTS=1 to run tests that use the network", System.getenv("MNYBOXD_NETWORK_TESTS") == "1")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val updater = AppUpdater(context, scope, PreferencesRepository(context), "2.7.0", 13, automatic = true)
+            val release = runBlocking { updater.findOffer() }
+            println("Offered: ${release?.version}, picture ${updater.state.value.image?.width}px wide")
+            assertNotNull(release)
+            assertEquals(UpdateState.Step.Available, updater.state.value.step)
         } finally {
             scope.cancel()
         }

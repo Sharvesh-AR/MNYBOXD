@@ -39,7 +39,7 @@ data class UserPreferences(
     /** The bottom dock's tabs, in the order the user dragged them into. */
     val dockOrder: List<AppTab> = DockOrder.DEFAULT,
     /**
-     * The newest version the last "Check for updates" found, if it was newer than the app then.
+     * The newest version the last check for updates found, if it was newer than the app then.
      * Home shows the update arrow while it's newer than the installed version; no network needed.
      */
     val updateAvailable: String? = null,
@@ -59,6 +59,13 @@ data class UserPreferences(
     val tourPending: Boolean = false,
     /** Print a bill after adding an expense, income or refund. On unless switched off. */
     val billsEnabled: Boolean = true,
+    /** Look for a new version once a day when MNYBOXD is opened. On unless switched off. */
+    val autoUpdateCheck: Boolean = true,
+    /** When a check for updates last got an answer (epoch millis). */
+    val updateCheckedAt: Long? = null,
+    /** The version the update pop-up last showed, and when (epoch millis). */
+    val updateOfferedVersion: String? = null,
+    val updateOfferedAt: Long? = null,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = StableNames.PREFERENCES_FILE)
@@ -93,6 +100,10 @@ class PreferencesRepository(private val context: Context) {
         val dataSafetySince = longPreferencesKey("data_safety_since")
         val tourPending = booleanPreferencesKey("tour_pending")
         val billsEnabled = booleanPreferencesKey("bills_enabled")
+        val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
+        val updateCheckedAt = longPreferencesKey("update_checked_at")
+        val updateOfferedVersion = stringPreferencesKey("update_offered_version")
+        val updateOfferedAt = longPreferencesKey("update_offered_at")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data
@@ -116,6 +127,10 @@ class PreferencesRepository(private val context: Context) {
                 dataSafetySince = p[Keys.dataSafetySince],
                 tourPending = p[Keys.tourPending] ?: false,
                 billsEnabled = p[Keys.billsEnabled] ?: true,
+                autoUpdateCheck = p[Keys.autoUpdateCheck] ?: true,
+                updateCheckedAt = p[Keys.updateCheckedAt],
+                updateOfferedVersion = p[Keys.updateOfferedVersion],
+                updateOfferedAt = p[Keys.updateOfferedAt],
             )
         }
 
@@ -138,9 +153,16 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setOnboardingDone() = context.dataStore.edit { it[Keys.onboarding] = true }
     suspend fun setVoiceDisclosureAccepted() = context.dataStore.edit { it[Keys.voiceDisclosure] = true }
     suspend fun setSecureScreen(enabled: Boolean) = context.dataStore.edit { it[Keys.secureScreen] = enabled }
-    suspend fun setUpdateAvailable(version: String?) = context.dataStore.edit {
+    /** A check for updates got an answer: [version] is the newer release it found, or null if there's none. */
+    suspend fun setUpdateAvailable(version: String?, checkedAt: Long = System.currentTimeMillis()) = context.dataStore.edit {
         if (version == null) it.remove(Keys.updateAvailable) else it[Keys.updateAvailable] = version
+        it[Keys.updateCheckedAt] = checkedAt
     }
+    suspend fun setUpdateOffered(version: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {
+        it[Keys.updateOfferedVersion] = version
+        it[Keys.updateOfferedAt] = at
+    }
+    suspend fun setAutoUpdateCheck(enabled: Boolean) = context.dataStore.edit { it[Keys.autoUpdateCheck] = enabled }
     suspend fun setCheckInEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.checkInEnabled] = enabled }
     suspend fun setCheckInHandledDay(day: String) = context.dataStore.edit { it[Keys.checkInHandledDay] = day }
     suspend fun setNotificationPermissionAsked() = context.dataStore.edit { it[Keys.notificationPermissionAsked] = true }
