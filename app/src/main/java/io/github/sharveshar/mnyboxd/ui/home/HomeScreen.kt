@@ -235,7 +235,9 @@ fun HomeScreen(
         }
 
         item(key = "budget") {
-            SectionCard(Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter).padding(top = Space.lg), onClick = onBudgets) {
+            // Empty for the moment it takes to load: nothing to tap, or for a screen reader to name, yet.
+            val filled = budget != null || !state.loading
+            SectionCard(Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter).padding(top = Space.lg), onClick = onBudgets.takeIf { filled }) {
                 when (val b = budget) {
                     is BudgetView.Live -> {
                         val s = b.status
