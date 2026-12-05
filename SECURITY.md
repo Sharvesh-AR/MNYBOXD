@@ -24,13 +24,14 @@ update.
 
 | Area | Approach |
 |---|---|
-| Network | **No `INTERNET` permission.** The app cannot make network requests. A restrictive Network Security Config (cleartext disabled, system CAs only) is kept as defence in depth. |
+| Network | Used **only** for MNYBOXD's own updates: a look for a new release at most once a day while Home is open (2.13+; *Settings → Tell me about updates* switches it off), and when the user taps *Check for updates*. Downloads start only when the user asks. Requests go to GitHub over HTTPS and carry no identifiers or data (GitHub sees the phone's IP address, as any website does); nothing runs in the background. A restrictive Network Security Config (cleartext disabled, system CAs only) applies, and the updater refuses any host other than GitHub's. See *In-app updates* below. |
 | Accounts / sign-in | None. No server, no cloud sync, no bank or UPI integration. MNYBOXD never moves money. |
 | Database | Room on **SQLCipher 4.20.0** (AES-256, per-page HMAC). The whole database file is encrypted. |
 | Database key | 256 random bits from `SecureRandom`, wrapped with an **AES-256-GCM key held in Android Keystore** (non-exportable; hardware-backed where the device supports it). Only the wrapped key is written to disk, in `noBackupFilesDir`. Never stored in SharedPreferences, DataStore or source code; never logged. |
 | Preferences | Jetpack DataStore holds only non-sensitive UI settings (theme, last used account id/payment method, onboarding flags). |
 | Backups | Android Auto Backup and device-to-device transfer are **disabled** for all app data. Users create password-encrypted backup files explicitly. |
-| Exports | Encrypted backup (`.spendly`) or plain CSV (with an explicit warning). Files are written only to locations the user picks with the Storage Access Framework. |
+| Uninstalling | `hasFragileUserData` makes Android's uninstall dialog offer to keep the app's data (Android 10+). Kept data stays encrypted on the phone, and only MNYBOXD reinstalled with the same signing key can open it. If the user doesn't keep it, everything is deleted. |
+| Exports | Encrypted backup (`.mnyboxd`) or plain CSV (with an explicit warning). Files are written only to locations the user picks with the Storage Access Framework. |
 | Logging | The app never logs. R8 strips `Log.v/d/i` calls from libraries in release builds. No crash-reporting or analytics SDK is included. |
 | Debug tooling | Sample-data tools exist only in the `debug` source set and are not compiled into release builds. Release builds are not debuggable. |
 
@@ -66,9 +67,11 @@ information. The account form explicitly tells users not to enter such data.
 ### Encrypted backup format
 
 ```
-"SPENDLYB" | version | kdf id | PBKDF2 iterations (u32) | salt (16 B) | nonce (12 B) | AES-256-GCM ciphertext + tag
+"MNYBOXDB" | version | kdf id | PBKDF2 iterations (u32) | salt (16 B) | nonce (12 B) | AES-256-GCM ciphertext + tag
 ```
 
+* Backups made before 2.7.1 begin with the app's earlier eight-byte signature instead and still
+  restore; the rest of the format is identical.
 * Key derivation: PBKDF2-HMAC-SHA256, 600,000 iterations, fresh random salt per export.
 * Encryption: AES-256-GCM with a fresh random 96-bit nonce; the entire header is authenticated
   as associated data, so any modification of header or payload is detected.
@@ -95,56 +98,66 @@ No custom algorithms.
 Library-declared: `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is a signature-level permission
 added by AndroidX Core to protect its own runtime receivers; it grants nothing to other apps.
 
-MNYBOXD does **not** request internet, location, contacts, SMS, phone, storage, notifications,
-overlay, device-admin or any background permission.
+| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` at most once a day while the app is open (2.13+, can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
+| `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
 
-### Optional accessibility service (volume-button shortcut)
+| `POST_NOTIFICATIONS` | Expense Check-in (2.10+). | At most one local notification a day, about 7 PM, only on a day with no expense recorded. Android 13+ asks once; Settings never prompts again after a refusal. |
+| `RECEIVE_BOOT_COMPLETED` | Expense Check-in. | Sets its one inexact 7 PM alarm again after the phone restarts. No exact-alarm permission. |
 
-**Only in the `volumeShortcut` build** (`MNYBOXD-volume-shortcut.apk`, source in
-`app/src/volumeShortcut/`). The standard build (`MNYBOXD.apk`) declares no accessibility service.
+MNYBOXD does **not** request location, contacts, SMS, phone, storage, overlay, exact-alarm or
+device-admin permissions.
+
+### In-app updates
+
+The updater is the only code that goes online. It looks for a new release in two cases: when the
+user taps *Settings → Check for updates* (or the arrow on Home), and, since 2.13, by itself while
+Home is open, at most once per calendar day after a successful check. If there's a newer version,
+Home shows the update pop-up, then not again for that version for three days. Failed checks are
+silent. *Settings → Tell me about updates* switches the daily check off; nothing ever runs in the
+background, and the APK is downloaded and installed only when the user taps to do so.
+
+It fetches `https://api.github.com/repos/Sharvesh-AR/MNYBOXD/releases/latest`
+(no token, no identifiers beyond a fixed `User-Agent`), and accepts `MNYBOXD.apk`,
+`SHA256SUMS.txt` and an optional picture only from this repository's release downloads.
+Redirects are followed manually and only to GitHub's hosts (`github.com`, `*.githubusercontent.com`).
+Before the installer is opened, the download must match the SHA-256 in the release's
+`SHA256SUMS.txt`, and be the package `io.github.sharveshar.spendly`, newer than the installed
+version and signed with the same certificate as the installed app. Android itself also refuses an
+update signed with a different key. The file lives in the app's cache (`cache/updates`), is shared
+with the installer through a non-exported `FileProvider` with a one-off read grant, and is deleted
+on the next start.
+
+### No accessibility service, notification listener or SMS permission
+
 Google Play Protect's
 [enhanced fraud protection](https://developers.google.com/android/play-protect/warning-dev-guidance)
 blocks installing any app that declares an accessibility service, a notification listener,
 `RECEIVE_SMS` or `READ_SMS` from a browser, messaging app or file manager in the markets where it
 is active, India among them ("App blocked to protect your device"). The check looks only at the
-declaration, not at what the service can do. `ManifestPolicyTest` checks each build's merged
-manifest so the standard build can't pick up any of the four by accident, including from a library.
+declaration, not at what the service can do. MNYBOXD declares none of the four. `ManifestPolicyTest`
+checks the merged manifest so none can arrive by accident, including from a library, and CI checks
+the release APK with `aapt2`.
 
-`ButtonShortcutService` lets the user open Quick Add from any screen by pressing a volume button
-two or three times. It is **off by default** and does nothing until the user switches it on in
-Android's Accessibility settings, after an in-app explanation. Android requires an accessibility
-service for this: no other public API lets an app see button presses outside its own screens.
-
-Its configuration (`res/xml/button_shortcut_service.xml`) is as narrow as Android allows:
-
-* **No accessibility events** (`accessibilityEventTypes` unset) and
-  **`canRetrieveWindowContent="false"`**: it cannot read what is on screen or which app is open.
-* The only capability is **key-event filtering**. The service reads the key code, action, repeat
-  count and timestamp of each key press, compares them with the chosen volume-button pattern and
-  stores nothing. Every other key is ignored. Android can't limit a key filter to particular
-  keys, so with a hardware keyboard connected, its key presses also pass through `onKeyEvent`.
-  They are discarded straight away: nothing about them is kept, logged or forwarded.
-* It **never consumes** an event (`onKeyEvent` always returns `false`), so volume buttons, camera
-  shutters and other key uses keep working unchanged and without delay. When the pattern matches,
-  it restores the media and ringer volume to their levels from before the first press.
-* It does nothing while the phone is ringing or in a call, and Android delivers no key events to
-  it while the screen is off. On the lock screen, Quick Add opens only after the user unlocks
-  (`requestDismissKeyguard`); MNYBOXD never shows over the keyguard.
-* `isAccessibilityTool="false"`: it is a convenience feature, not an assistive tool.
-* With no `INTERNET` permission, nothing it sees could leave the device anyway.
-
-Turning it off: Android Settings → Accessibility → *MNYBOXD volume shortcut*.
+Versions up to 2.6 offered an optional volume-button shortcut as an accessibility service, in a
+separate `MNYBOXD-volume-shortcut.apk` build. It was removed in 2.7, together with that build;
+installing 2.7 over it removes the service.
 
 ### Exported components
 
 | Component | Exported | Protection |
 |---|---|---|
-| `MainActivity` | Yes (launcher) | Only two fixed custom actions are honoured (open Quick Add / voice entry). Extras and data are ignored. Nothing is ever saved without user confirmation. |
+| `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account id; data is ignored. Nothing is ever saved without user confirmation. |
+| `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income; extras and data are ignored. |
 | `QuickAddTileService` | Yes | Requires `BIND_QUICK_SETTINGS_TILE` (system only). Uses an immutable `PendingIntent`. |
-| `ButtonShortcutService` (volumeShortcut build only) | Yes | Requires `BIND_ACCESSIBILITY_SERVICE` (system only). Inactive unless the user enables it in Accessibility settings. See above. |
-| `QuickAddLauncherActivity` | Yes (launcher), **disabled by default** | Optional "Add expense" app-list entry the user can switch on in Settings. No UI; ignores its intent and opens Quick Add. Own empty task affinity. |
+| `QuickAddLauncherActivity` | Only through its alias, which is **disabled by default** | Optional "Add expense" app-list entry the user can switch on in Settings. No UI; ignores its intent and opens Quick Add. Own empty task affinity. |
+
+The three activity aliases keep the entry-point names from before the app was renamed (listed in
+`StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
+the update. An alias adds no entry point of its own: it opens the activity it names.
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
 | Room `MultiInstanceInvalidationService`, AndroidX Startup provider | No | Not exported. |
+| `ExpenseCheckInReceiver` | No | Expense Check-in's alarm and No Spending button (MNYBOXD's own immutable PendingIntents), and the restart, app-update and time-zone broadcasts after which the alarm is set again. |
+| `FileProvider` (`<package>.updates`) | No | Shares only a downloaded update in `cache/updates` with Android's installer, through a one-off read grant. |
 
 ## Voice input and privacy
 
@@ -181,16 +194,16 @@ the URL to the user's browser with a standard `ACTION_VIEW` intent; MNYBOXD itse
    `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and query the OSV batch
    API (or run `osv-scanner`). Native code bundled in SQLCipher is checked separately
    (SQLite version via the library's strings).
-5. Run Android Lint on debug and release builds of both flavors (`./gradlew lintStandardDebug
-   lintVolumeShortcutDebug lintStandardRelease lintVolumeShortcutRelease`); the build fails on lint errors.
-6. Inspect both release APKs: signature (`apksigner verify`), merged manifest, permissions,
-   exported components, and that they are not debuggable. `MNYBOXD.apk` must declare no
+5. Run Android Lint on debug and release builds (`./gradlew lintDebug lintRelease`); the build
+   fails on lint errors.
+6. Inspect the release APK: signature (`apksigner verify`), merged manifest, permissions,
+   exported components, and that it is not debuggable. `MNYBOXD.apk` must declare no
    `BIND_ACCESSIBILITY_SERVICE` or `BIND_NOTIFICATION_LISTENER_SERVICE` service and no SMS permission.
 7. CI pins every GitHub Action to a full commit SHA and runs with read-only permissions, except
    the tag-triggered release job.
 
 When updating dependencies, regenerate checksums with
-`./gradlew --write-verification-metadata sha256 clean test lintStandardDebug lintVolumeShortcutDebug lintStandardRelease lintVolumeShortcutRelease assembleRelease bundleRelease`
+`./gradlew --write-verification-metadata sha256 clean test lintDebug lintRelease assembleRelease bundleRelease`
 and review the diff before committing.
 
 ## Known limitations
@@ -198,7 +211,8 @@ and review the diff before committing.
 * **No app lock.** Anyone who can unlock your phone can open MNYBOXD. Use a strong device lock;
   biometric app lock is on the roadmap.
 * **Key loss means data loss.** If Android Keystore loses the key (some factory resets or OEM
-  issues) or the app is uninstalled, local data is unrecoverable. Keep encrypted backups.
+  issues) or the app is uninstalled without keeping its data, local data is unrecoverable. Keep
+  encrypted backups.
 * **Backup strength depends on your password.** PBKDF2 (600k iterations) slows guessing but is
   not memory-hard. Use a long, unique passphrase.
 * **CSV exports are plain text.** Treat them like a bank statement.

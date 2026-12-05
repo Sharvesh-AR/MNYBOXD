@@ -24,7 +24,7 @@ jobs:
     outputs:
       signed: ${{ steps.signed.outputs.signed }}
     env:
-      HAS_SIGNING: ${{ secrets.SPENDLY_KEYSTORE_BASE64 != '' && secrets.SPENDLY_KEYSTORE_PASSWORD != '' && secrets.SPENDLY_KEY_ALIAS != '' && secrets.SPENDLY_KEY_PASSWORD != '' }}
+      HAS_SIGNING: ${{ secrets.MNYBOXD_KEYSTORE_BASE64 != '' && secrets.MNYBOXD_KEYSTORE_PASSWORD != '' && secrets.MNYBOXD_KEY_ALIAS != '' && secrets.MNYBOXD_KEY_PASSWORD != '' }}
     steps:
       # Actions are pinned to full commit SHAs (tag in the comment) to prevent tag-moving attacks.
       - name: Check out
@@ -63,9 +63,9 @@ jobs:
         timeout-minutes: 20
         run: ./gradlew test --stacktrace
 
-      - name: Android Lint (both builds, debug + release)
+      - name: Android Lint (debug + release)
         timeout-minutes: 20
-        run: ./gradlew lintStandardDebug lintVolumeShortcutDebug lintStandardRelease lintVolumeShortcutRelease
+        run: ./gradlew lintDebug lintRelease
 
       - name: Upload test and lint reports
         if: always()
@@ -80,43 +80,45 @@ jobs:
       - name: Restore signing keystore
         if: env.HAS_SIGNING == 'true'
         env:
-          KEYSTORE_BASE64: ${{ secrets.SPENDLY_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.MNYBOXD_KEYSTORE_BASE64 }}
         run: |
           umask 077
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spendly-release.p12"
-          echo "SPENDLY_KEYSTORE_FILE=$RUNNER_TEMP/spendly-release.p12" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mnyboxd-release.p12"
+          echo "MNYBOXD_KEYSTORE_FILE=$RUNNER_TEMP/mnyboxd-release.p12" >> "$GITHUB_ENV"
 
-      - name: Build signed release APKs (standard + volumeShortcut)
+      - name: Build signed release APK
         if: env.HAS_SIGNING == 'true'
         timeout-minutes: 15
         env:
-          SPENDLY_KEYSTORE_PASSWORD: ${{ secrets.SPENDLY_KEYSTORE_PASSWORD }}
-          SPENDLY_KEY_ALIAS: ${{ secrets.SPENDLY_KEY_ALIAS }}
-          SPENDLY_KEY_PASSWORD: ${{ secrets.SPENDLY_KEY_PASSWORD }}
+          MNYBOXD_KEYSTORE_PASSWORD: ${{ secrets.MNYBOXD_KEYSTORE_PASSWORD }}
+          MNYBOXD_KEY_ALIAS: ${{ secrets.MNYBOXD_KEY_ALIAS }}
+          MNYBOXD_KEY_PASSWORD: ${{ secrets.MNYBOXD_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
 
-      - name: Verify release APKs
+      - name: Verify release APK
         if: env.HAS_SIGNING == 'true'
         run: |
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          STANDARD=app/build/outputs/apk/standard/release/app-standard-release.apk
-          VOLUME=app/build/outputs/apk/volumeShortcut/release/app-volumeShortcut-release.apk
-          for APK in "$STANDARD" "$VOLUME"; do
-            test -f "$APK"
-            "$BT/apksigner" verify --verbose "$APK" | grep -E "Verified using v2 scheme.*: true"
-            if "$BT/aapt2" dump badging "$APK" | grep -q "application-debuggable"; then echo "$APK is debuggable" >&2; exit 1; fi
-            if "$BT/aapt2" dump badging "$APK" | grep -q "android.permission.INTERNET"; then echo "Unexpected INTERNET permission in $APK" >&2; exit 1; fi
-          done
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          "$BT/apksigner" verify --verbose "$APK" | grep -E "Verified using v2 scheme.*: true"
+          if "$BT/aapt2" dump badging "$APK" | grep -q "application-debuggable"; then echo "$APK is debuggable" >&2; exit 1; fi
+          # Exactly the microphone (voice entry), what Settings → Check for updates needs, and
+          # Expense Check-in's notification and restart permissions.
+          PERMS=$("$BT/aapt2" dump permissions "$APK" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | grep -v DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | sort | tr '\n' ' ')
+          if [ "$PERMS" != "android.permission.INTERNET android.permission.POST_NOTIFICATIONS android.permission.RECEIVE_BOOT_COMPLETED android.permission.RECORD_AUDIO android.permission.REQUEST_INSTALL_PACKAGES " ]; then
+            echo "Unexpected permissions in $APK: $PERMS" >&2; exit 1
+          fi
           # Play Protect blocks browser/file-manager installs of apps declaring any of these
           # (developers.google.com/android/play-protect/warning-dev-guidance). MNYBOXD.apk must declare none.
-          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$STANDARD" \
+          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" \
               | grep -E "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE|android.permission.(RECEIVE|READ)_SMS"; then
             echo "MNYBOXD.apk declares a permission that Play Protect blocks for sideloaded apps" >&2; exit 1
           fi
 
       - name: Remove keystore
         if: always() && env.HAS_SIGNING == 'true'
-        run: rm -f "$RUNNER_TEMP/spendly-release.p12"
+        run: rm -f "$RUNNER_TEMP/mnyboxd-release.p12"
 
       - name: Explain unsigned build
         if: env.HAS_SIGNING != 'true'
@@ -126,14 +128,12 @@ jobs:
         id: signed
         run: echo "signed=$HAS_SIGNING" >> "$GITHUB_OUTPUT"
 
-      - name: Upload release APKs
+      - name: Upload release APK
         if: env.HAS_SIGNING == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spendly-release-apk
-          path: |
-            app/build/outputs/apk/standard/release/app-standard-release.apk
-            app/build/outputs/apk/volumeShortcut/release/app-volumeShortcut-release.apk
+          name: mnyboxd-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
   release:
@@ -154,7 +154,7 @@ jobs:
       - name: Download release APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: spendly-release-apk
+          name: mnyboxd-release-apk
           path: dist
 
       - name: Check tag matches versionName
@@ -164,20 +164,16 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match versionName $VERSION" >&2; exit 1
           fi
 
-      - name: Create release with APKs and checksums
+      - name: Create release with the APK and its checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          # upload-artifact keeps paths below the common ancestor (app/build/outputs/apk/).
-          STANDARD=standard/release/app-standard-release.apk
-          VOLUME=volumeShortcut/release/app-volumeShortcut-release.apk
-          for APK in "$STANDARD" "$VOLUME"; do
-            test -f "$APK" || { echo "No signed $APK was produced; refusing to publish a release." >&2; exit 1; }
-          done
-          # Fixed asset names so README's releases/latest/download/MNYBOXD.apk always works.
-          mv "$STANDARD" MNYBOXD.apk
-          mv "$VOLUME" MNYBOXD-volume-shortcut.apk
-          sha256sum MNYBOXD.apk MNYBOXD-volume-shortcut.apk > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" MNYBOXD.apk MNYBOXD-volume-shortcut.apk SHA256SUMS.txt \
+          # A single uploaded file is stored without its directories.
+          APK=app-release.apk
+          test -f "$APK" || { echo "No signed $APK was produced; refusing to publish a release." >&2; exit 1; }
+          # Fixed asset name so README's releases/latest/download/MNYBOXD.apk always works.
+          mv "$APK" MNYBOXD.apk
+          sha256sum MNYBOXD.apk > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" MNYBOXD.apk SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --title "MNYBOXD ${GITHUB_REF_NAME}" --generate-notes --verify-tag

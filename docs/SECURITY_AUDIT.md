@@ -1,4 +1,4 @@
-# Security audit — Spendly 1.0.0
+# Security audit — MNYBOXD 1.0.0
 
 * **Date:** 2026-11-08
 * **Scope:** complete source tree, build configuration, CI workflow, and the signed release APK
@@ -8,12 +8,13 @@
   an independent audit or certification**, and it does not claim the app is free of
   vulnerabilities.
 
-> **Changes since this audit.** Later versions add an opt-in volume-button shortcut
-> (`ButtonShortcutService`, an accessibility service limited to key-event filtering) and an
-> optional, disabled-by-default "Add expense" launcher entry (`QuickAddLauncherActivity`).
-> Neither is covered by the results below; see [SECURITY.md](../SECURITY.md#optional-accessibility-service-volume-button-shortcut)
-> for their design. The permission set is unchanged (`RECORD_AUDIO` only). Since 1.1.1 the
-> accessibility service is only in the separate `volumeShortcut` build; `Spendly.apk` declares none.
+> **Changes since this audit.** Later versions add an optional, disabled-by-default "Add expense"
+> launcher entry (`QuickAddLauncherActivity`), which is not covered by the results below; see
+> [SECURITY.md](../SECURITY.md#exported-components) for its design. Versions 1.1 to 2.6 also had
+> an opt-in volume-button shortcut (`ButtonShortcutService`, an accessibility service limited to
+> key-event filtering), from 1.1.1 only in a separate `volumeShortcut` build; it was removed in
+> 2.7, so no build declares an accessibility service. The permission set is unchanged
+> (`RECORD_AUDIO` only).
 
 ## Checks performed and results
 
@@ -29,17 +30,17 @@
 | 8 | Secret scanning | Regex sweep for keys/tokens/passwords/private keys; search for keystore files; `.gitignore` review | No secrets in tree (one obvious test-fixture password in `BackupTest`). Signing keystore lives outside the repo |
 | 9 | Release APK signature | `apksigner verify --print-certs` | v2 + v3 signatures valid |
 | 10 | Debuggable release | `aapt2 dump badging` / merged manifest | Not debuggable |
-| 11 | Permissions | Merged manifest | `RECORD_AUDIO` only (+ AndroidX signature-level internal permission). No `INTERNET` |
+| 11 | Permissions | Merged manifest | `RECORD_AUDIO`; since 2.9 `INTERNET` and `REQUEST_INSTALL_PACKAGES` for the in-app updater (which also looks once a day while open since 2.13, unless switched off) (see SECURITY.md, *In-app updates*) (+ AndroidX signature-level internal permission) |
 | 12 | Exported components | Merged manifest | Launcher activity (action allow-list), QS tile (system-only permission), ProfileInstaller (DUMP-protected). Nothing else exported |
 | 13 | Backup configuration | Manifest + `data_extraction_rules.xml` | `allowBackup=false`, `fullBackupContent=false`, all domains excluded from cloud backup and device transfer |
-| 14 | Cleartext traffic | Network Security Config | Cleartext disabled; app has no network permission |
+| 14 | Cleartext traffic | Network Security Config | Cleartext disabled; since 2.9 the network is used only by the tap-only updater (GitHub over HTTPS) |
 | 15 | SQL injection | Code review | Only Room-generated parameterised queries; `execSQL` used only with constant DDL/PRAGMA; `LIKE` input escaped; test with injection-style input |
 | 16 | Insecure crypto / weak RNG | Code review | AES-256-GCM, PBKDF2-HMAC-SHA256 (600k), Android Keystore, `SecureRandom` only. No ECB, no static IVs, no hardcoded keys |
 | 17 | Sensitive logging | Code review + R8 rule | No logging in app code; `Log.v/d/i` stripped in release |
 | 18 | Unsafe file handling / imports | Code review + tests | SAF only; bounded reads; authenticated decryption; strict schema validation; atomic restore with rollback (tested) |
 | 19 | WebView / dynamic code | Code search | None |
 | 20 | PendingIntents / intents | Code review | One `PendingIntent`, `FLAG_IMMUTABLE`; intent extras never read |
-| 21 | R8 / minification safety | `apkanalyzer` on release dex with mapping | Navigation, backup and form-state serializers, `SpendlyDatabase_Impl`, enum lookups and SQLCipher JNI methods retained |
+| 21 | R8 / minification safety | `apkanalyzer` on release dex with mapping | Navigation, backup and form-state serializers, `MnyboxdDatabase_Impl`, enum lookups and SQLCipher JNI methods retained |
 | 22 | CI workflow | Manual review | Actions pinned to commit SHAs; `contents: read` by default; secrets used only in signing steps; keystore removed after use; no release without a signed APK |
 
 ### Lint findings fixed during the audit
@@ -88,7 +89,7 @@
 | L5 | Low | System speech service may process audio online. | Spoken phrases may reach the speech provider. | Disclosure before first use; on-device recognizer preferred; manual entry always available. |
 | L6 | Low | Sensitive strings may persist in memory until GC. | Only exploitable with memory access on a compromised device. | Passwords use `CharArray` where possible. |
 | L7 | Low | Unit tests run against the debug variant only. | Release-only code differences (none currently, other than `DebugTools`) aren't unit-tested. | Release APK statically inspected; lint runs on release. |
-| I1 | Info | Exported `MainActivity` accepts two custom actions from any app. | Another app can open Spendly's Quick Add form. | No data is read from the intent and nothing is saved without the user. |
+| I1 | Info | Exported `MainActivity` accepts two custom actions from any app. | Another app can open MNYBOXD's Quick Add form. | No data is read from the intent and nothing is saved without the user. |
 
 ## Reproducing this audit
 

@@ -15,67 +15,43 @@ plugins {
  * Release signing credentials are read from environment variables or from the
  * user-level ~/.gradle/gradle.properties. They are never committed to the repository.
  *
- *   SPENDLY_KEYSTORE_FILE      absolute path to the .jks/.p12 keystore
- *   SPENDLY_KEYSTORE_PASSWORD  keystore password
- *   SPENDLY_KEY_ALIAS          key alias
- *   SPENDLY_KEY_PASSWORD       key password
+ *   MNYBOXD_KEYSTORE_FILE      absolute path to the .jks/.p12 keystore
+ *   MNYBOXD_KEYSTORE_PASSWORD  keystore password
+ *   MNYBOXD_KEY_ALIAS          key alias
+ *   MNYBOXD_KEY_PASSWORD       key password
  */
 fun signingValue(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() }
         ?: (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
 
-val releaseKeystore = signingValue("SPENDLY_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.isFile }
+val releaseKeystore = signingValue("MNYBOXD_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.isFile }
 val hasReleaseSigning = releaseKeystore != null &&
-    signingValue("SPENDLY_KEYSTORE_PASSWORD") != null &&
-    signingValue("SPENDLY_KEY_ALIAS") != null &&
-    signingValue("SPENDLY_KEY_PASSWORD") != null
+    signingValue("MNYBOXD_KEYSTORE_PASSWORD") != null &&
+    signingValue("MNYBOXD_KEY_ALIAS") != null &&
+    signingValue("MNYBOXD_KEY_PASSWORD") != null
 
 android {
-    namespace = "io.github.sharveshar.spendly"
+    namespace = "io.github.sharveshar.mnyboxd"
     compileSdk = 37
 
     defaultConfig {
+        // The package ID keeps the app's first name: changing it would stop updates installing over
+        // earlier versions (see StableNames.kt).
         applicationId = "io.github.sharveshar.spendly"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "2.6.0"
+        versionCode = 20
+        versionName = "2.13.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    /*
-     * Two builds of the same app: same applicationId, version and signing key, so either one
-     * installs as an update over the other and keeps the user's data.
-     *
-     * standard        The APK published on GitHub (MNYBOXD.apk). It declares no accessibility
-     *                 service, so Google Play Protect's "enhanced fraud protection" does not block
-     *                 it when it is installed from a browser, messaging app or file manager.
-     * volumeShortcut  Adds the optional volume-button shortcut, which needs an accessibility
-     *                 service (src/volumeShortcut). Play Protect blocks any app that declares one
-     *                 from being installed from those sources in the markets where that protection
-     *                 is active (India among them), however little the service can do. Install
-     *                 it through Google Play (e.g. internal testing) or `adb install` instead.
-     */
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("standard") {
-            dimension = "distribution"
-            isDefault = true
-            buildConfigField("boolean", "VOLUME_SHORTCUT", "false")
-        }
-        create("volumeShortcut") {
-            dimension = "distribution"
-            buildConfigField("boolean", "VOLUME_SHORTCUT", "true")
-        }
     }
 
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = signingValue("SPENDLY_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("SPENDLY_KEY_ALIAS")
-                keyPassword = signingValue("SPENDLY_KEY_PASSWORD")
+                storePassword = signingValue("MNYBOXD_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("MNYBOXD_KEY_ALIAS")
+                keyPassword = signingValue("MNYBOXD_KEY_PASSWORD")
                 enableV2Signing = true
                 enableV3Signing = true
             }

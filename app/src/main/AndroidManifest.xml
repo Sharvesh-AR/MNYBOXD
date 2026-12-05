@@ -2,8 +2,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The ONLY permission Spendly requests. Asked at the moment voice entry is first used. -->
+    <!-- Voice entry. Asked at the moment voice entry is first used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!--
+      MNYBOXD's own updates, and nothing else: once a day while the app is open (Settings → Tell me
+      about updates) and when the user taps Check for updates, it asks GitHub for its latest release.
+      Only when the user says so does it download MNYBOXD.apk and hand the file to Android's installer
+      (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is sent and nothing
+      runs in the background. See AppUpdater and SECURITY.md.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!--
+      Expense Check-in: at most one local notification a day, around 7 PM, only on days with no
+      expense recorded (Android 13+ asks the user once). RECEIVE_BOOT_COMPLETED lets the one
+      inexact 7 PM alarm be set again after a restart. No exact-alarm permission.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Microphone is optional: the app is fully usable without it. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -15,8 +33,15 @@
         </intent>
     </queries>
 
+    <!--
+      hasFragileUserData: there's no account, so uninstalling deletes everything. With this flag
+      Android's uninstall dialog offers to keep the app's data (Android 10+), and reinstalling
+      MNYBOXD then picks up where it left off. Encrypted backups (Settings → Data management)
+      remain the way to move data to another phone.
+    -->
     <application
-        android:name=".SpendlyApplication"
+        android:name=".MnyboxdApplication"
+        android:hasFragileUserData="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -26,7 +51,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.Spendly"
+        android:theme="@style/Theme.Mnyboxd"
         tools:targetApi="37">
 
         <activity
@@ -34,16 +59,11 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Spendly">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.Mnyboxd" />
 
         <!--
-          Quick Add as a pop-up over the current app, for the volume-button shortcut, tile, widgets
-          and launcher shortcuts. Own task, not in recents, transparent; finishes when Quick Add
+          Quick Add as a pop-up over the current app, for the Quick Settings tile, widgets, launcher
+          shortcuts and the "Add expense" icon. Own task, not in recents, transparent; finishes when Quick Add
           closes. Exported so launchers can start it from app shortcuts; it honours only its three
           fixed actions (add, speak, add income) and ignores extras and data, like MainActivity.
         -->
@@ -54,7 +74,26 @@
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Spendly.QuickAdd" />
+            android:theme="@style/Theme.Mnyboxd.QuickAdd" />
+
+        <!--
+          The app's own entry points under the names Android and launchers knew them by before the
+          app was renamed (see StableNames.kt). Keeping the names keeps the home-screen icon and
+          pinned shortcuts working across the update. Each alias opens the activity above it.
+        -->
+        <activity-alias
+            android:name="io.github.sharveshar.spendly.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="io.github.sharveshar.spendly.QuickAddActivity"
+            android:targetActivity=".QuickAddActivity"
+            android:exported="true" />
 
         <!-- Only the system (holding BIND_QUICK_SETTINGS_TILE) can bind to this service. -->
         <service
@@ -71,36 +110,48 @@
         <!--
           Optional "Add expense" app-list entry for phone gestures that can only open an app
           (back tap, side-key double press). Disabled until switched on in Settings → Shortcuts.
-          No UI, ignores its intent; own empty task affinity so it never joins Spendly's task.
+          No UI, ignores its intent; own empty task affinity so it never joins MNYBOXD's task.
         -->
         <activity
             android:name=".shortcut.QuickAddLauncherActivity"
-            android:enabled="false"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
             android:label="@string/tile_label"
             android:icon="@mipmap/ic_launcher_add"
             android:roundIcon="@mipmap/ic_launcher_add"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!--
+          The app-list entry itself. It keeps its name from before the rename (StableNames.kt)
+          because Android stores the user's on/off choice under that name.
+        -->
+        <activity-alias
+            android:name="io.github.sharveshar.spendly.shortcut.QuickAddLauncherActivity"
+            android:targetActivity=".shortcut.QuickAddLauncherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/tile_label"
+            android:icon="@mipmap/ic_launcher_add"
+            android:roundIcon="@mipmap/ic_launcher_add">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <!--
-          No accessibility service, notification listener or SMS permission here: Google Play
+          No accessibility service, notification listener or SMS permission, ever: Google Play
           Protect blocks apps that declare any of them from being installed from a browser,
-          messaging app or file manager in some markets. The optional volume-button shortcut (an
-          accessibility service) is declared only in the volumeShortcut build:
-          src/volumeShortcut/AndroidManifest.xml. ManifestPolicyTest guards this.
+          messaging app or file manager in some markets (India among them). ManifestPolicyTest
+          and CI guard this.
         -->
 
         <!--
-          Home-screen widgets. Providers must be exported to receive APPWIDGET_UPDATE, which only the
-          system can send. They show data from the encrypted database; nothing is stored for them.
+          Home-screen widgets: Quick Add, Add income, Monthly overview and Spending trend. Providers
+          must be exported to receive APPWIDGET_UPDATE, which only the system can send. They show data
+          from the encrypted database; nothing is stored for them. Never rename these classes:
+          Android drops placed widgets whose provider name changes.
         -->
         <receiver
             android:name=".widget.QuickAddWidget"
@@ -125,17 +176,6 @@
                 android:resource="@xml/widget_add_income_info" />
         </receiver>
         <receiver
-            android:name=".widget.AddBothWidget"
-            android:exported="true"
-            android:label="@string/widget_add_both_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_add_both_info" />
-        </receiver>
-        <receiver
             android:name=".widget.MonthlyWidget"
             android:exported="true"
             android:label="@string/widget_monthly_label">
@@ -145,17 +185,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_monthly_info" />
-        </receiver>
-        <receiver
-            android:name=".widget.AccountsWidget"
-            android:exported="true"
-            android:label="@string/widget_accounts_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_accounts_info" />
         </receiver>
         <receiver
             android:name=".widget.TrendWidget"
@@ -168,33 +197,50 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_trend_info" />
         </receiver>
-        <receiver
-            android:name=".widget.StatsWidget"
-            android:exported="true"
-            android:label="@string/widget_stats_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_stats_info" />
-        </receiver>
-
-        <!-- Midnight refresh for widgets (inexact alarm, no permission). Only Spendly sends it. -->
-        <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false" />
 
         <!--
-          Account widget setup. Exported because the launcher opens it; it only accepts ids of
-          Spendly's own Account widgets and only chooses which account that widget shows.
+          Lets Android's installer read a downloaded update (cache/updates only), one file at a time
+          through a temporary read grant. Not exported.
         -->
-        <activity
-            android:name=".widget.AccountWidgetConfigActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:theme="@style/Theme.Spendly">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+
+        <!--
+          Expense Check-in: its own alarm and No Spending button (explicit intents from MNYBOXD),
+          and the system broadcasts after which the alarm is set again. Not exported; the system's
+          own broadcasts still arrive.
+        -->
+        <receiver android:name=".reminders.ExpenseCheckInReceiver" android:exported="false">
             <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
-        </activity>
+        </receiver>
+
+        <!--
+          Subscription payment reminders: the same pattern as Expense Check-in, one inexact alarm
+          set again after the system broadcasts below. Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".reminders.SubscriptionReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Midnight refresh for widgets (inexact alarm, no permission). Only MNYBOXD sends it. -->
+        <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false" />
+
     </application>
 </manifest>
