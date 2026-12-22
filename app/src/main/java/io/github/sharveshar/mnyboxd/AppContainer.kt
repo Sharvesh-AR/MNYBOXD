@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Repositories bound to one open database instance. */
-class Repositories(db: MnyboxdDatabase) {
+class Repositories(db: MnyboxdDatabase, receiptsDir: java.io.File? = null) {
     val accounts = AccountRepository(db)
     val categories = CategoryRepository(db)
     val transactions = TransactionRepository(db)
@@ -52,7 +52,7 @@ class Repositories(db: MnyboxdDatabase) {
     val attachments = io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository(db)
     val splits = io.github.sharveshar.mnyboxd.data.repo.SplitRepository(db)
     val csvImport = io.github.sharveshar.mnyboxd.data.repo.CsvImportRepository(db)
-    val backup = BackupRepository(db)
+    val backup = BackupRepository(db, receiptsDir)
 }
 
 /** Minimal manual dependency container; avoids a DI framework dependency. */
@@ -78,7 +78,7 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
             val db = (databaseManager.state.value as? DatabaseState.Ready)?.database
                 ?: error("Database is not open")
             cached?.let { if (it.first === db) return it.second }
-            return Repositories(db).also { cached = db to it }
+            return Repositories(db, io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository.dir(appContext)).also { cached = db to it }
         }
 
     /**
@@ -89,6 +89,7 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
      */
     suspend fun resetEverything(now: Long = System.currentTimeMillis()) {
         repositories.backup.resetToDefaults(now)
+        runCatching { repositories.attachments.deleteAll(appContext) }
         runCatching { ShortcutSettings.setAppIconOn(appContext, false) }
         onDataReset?.invoke(appContext)
         preferences.clearAll()
@@ -121,6 +122,12 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     if (state !is DatabaseState.Ready || !on) return@collectLatest
                     runCatching { io.github.sharveshar.mnyboxd.reminders.DailyWork.run(appContext, this@AppContainer, notify = false) }
                 }
+        }
+        // Receipt photos whose transaction was deleted go, once the database is open.
+        appScope.launch {
+            databaseManager.state.collectLatest { state ->
+                if (state is DatabaseState.Ready) runCatching { repositories.attachments.tidy(appContext) }
+            }
         }
         // Expense Check-in: (re)sets the one 7 PM alarm; does nothing if it's switched off.
         appScope.launch { runCatching { ExpenseCheckIn.schedule(appContext) } }

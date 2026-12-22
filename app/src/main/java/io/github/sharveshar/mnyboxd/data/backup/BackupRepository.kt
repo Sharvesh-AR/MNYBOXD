@@ -23,6 +23,11 @@ import io.github.sharveshar.mnyboxd.data.db.SeedData
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.db.TransactionEntity
 import io.github.sharveshar.mnyboxd.data.db.TransactionRow
+import io.github.sharveshar.mnyboxd.data.db.AttachmentEntity
+import io.github.sharveshar.mnyboxd.data.db.RecurringEntity
+import io.github.sharveshar.mnyboxd.data.db.TripEntity
+import io.github.sharveshar.mnyboxd.domain.model.RecurringStatus
+import io.github.sharveshar.mnyboxd.domain.model.RepeatEvery
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
@@ -39,9 +44,16 @@ import java.time.format.DateTimeFormatter
 
 class BackupRepository(
     private val db: MnyboxdDatabase,
+    /** Where receipt photos are kept; null leaves them out of backups (tests). */
+    private val receiptsDir: java.io.File? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** Receipt photos left out of the last snapshot because the file would be too large. */
+    @Volatile var receiptsLeftOut: Int = 0
+        private set
+
     suspend fun snapshot(): BackupSnapshot = db.withTransaction {
+        val receipts = receipts()
         BackupSnapshot(
             schema = BackupCodec.SCHEMA_VERSION,
             createdAt = clock(),
@@ -58,7 +70,7 @@ class BackupRepository(
                 BackupTransaction(
                     it.id, it.type.name, it.amountPaise, it.accountId, it.toAccountId, it.categoryId, it.channel?.name,
                     it.provider?.name, it.instrumentAccountId, it.refundOfId, it.description, it.occurredAt, it.createdAt,
-                    it.updatedAt, it.clientRef,
+                    it.updatedAt, it.clientRef, it.tripId, it.foreignCurrency, it.foreignAmount,
                 )
             },
             budgets = db.budgetDao().getAll().map { BackupBudget(it.id, it.categoryId, it.amountPaise, it.updatedAt, it.period.name) },
@@ -79,13 +91,48 @@ class BackupRepository(
                 BackupSubscriptionPayment(it.id, it.subscriptionId, it.dueDate, it.amountPaise, it.paidOn, it.createdAt)
             }.takeIf { it.isNotEmpty() },
             loans = db.loanDao().getAll().map {
-                BackupLoan(it.id, it.kind.name, it.person, it.amountPaise, it.date, it.dueDate, it.description, it.accountId, it.createdAt, it.updatedAt)
+                BackupLoan(it.id, it.kind.name, it.person, it.amountPaise, it.date, it.dueDate, it.description, it.accountId, it.createdAt, it.updatedAt, it.splitOf)
             }.takeIf { it.isNotEmpty() },
             loanRepayments = db.loanDao().getAllRepayments().map {
                 BackupLoanRepayment(it.id, it.loanId, it.amountPaise, it.date, it.note, it.accountId, it.createdAt)
             }.takeIf { it.isNotEmpty() },
             loanLedgerAccountId = db.loanDao().ledger()?.accountId,
+            recurring = db.recurringDao().getAll().map {
+                BackupRecurring(
+                    it.id, it.type.name, it.amountPaise, it.accountId, it.toAccountId, it.categoryId, it.channel?.name, it.provider?.name,
+                    it.description, it.every.name, it.interval, it.anchorDay, it.nextDate, it.endDate, it.autoAdd, it.status.name, it.createdAt, it.updatedAt,
+                )
+            }.takeIf { it.isNotEmpty() },
+            trips = db.tripDao().getAll().map {
+                BackupTrip(it.id, it.name, it.currency, it.startDate, it.endDate, it.budgetPaise, it.archived, it.createdAt, it.updatedAt)
+            }.takeIf { it.isNotEmpty() },
+            receipts = receipts,
         )
+    }
+
+    /**
+     * Receipt photos, newest first, up to [RECEIPTS_BUDGET] bytes in all so the backup file stays
+     * under the size MNYBOXD will read back. The ones that don't fit are counted in [receiptsLeftOut].
+     */
+    private suspend fun receipts(): List<BackupReceipt>? {
+        receiptsLeftOut = 0
+        val dir = receiptsDir ?: return null
+        val all = db.attachmentDao().getAll().sortedByDescending { it.createdAt }
+        var used = 0L
+        val out = mutableListOf<BackupReceipt>()
+        for (a in all) {
+            val file = java.io.File(dir, java.io.File(a.fileName).name)
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            if (used + bytes.size > RECEIPTS_BUDGET) { receiptsLeftOut++; continue }
+            used += bytes.size
+            out += BackupReceipt(a.id, a.transactionId, a.fileName, a.createdAt, java.util.Base64.getEncoder().encodeToString(bytes))
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    companion object {
+        /** Photos in a backup: Base64 makes them a third bigger, and a backup file is read up to 64 MB. */
+        const val RECEIPTS_BUDGET = 30L * 1024 * 1024
     }
 
     /** Writes an encrypted backup. The caller supplies the stream for a user-chosen SAF document. */
@@ -102,6 +149,7 @@ class BackupRepository(
      */
     suspend fun restore(validated: BackupValidation.Valid) {
         val s = validated.snapshot
+        val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { writeReceipts(s) }
         db.withTransaction {
             val m = db.maintenanceDao()
             m.deleteRefunds()
@@ -130,7 +178,13 @@ class BackupRepository(
                     it.id, TransactionType.valueOf(it.type), it.amountPaise, it.accountId, it.toAccountId, it.categoryId,
                     it.channel?.let(PaymentChannel::valueOf), it.provider?.let(PaymentProvider::valueOf),
                     it.instrumentAccountId, it.refundOfId, it.description, it.occurredAt, it.createdAt, it.updatedAt, it.clientRef,
+                    tripId = it.tripId, foreignCurrency = it.foreignCurrency, foreignAmount = it.foreignAmount,
                 )
+            }
+            // Trips before the transactions tagged with them. A backup without trips keeps the phone's.
+            if (s.trips != null) {
+                m.deleteTrips()
+                m.insertTrips(s.trips.map { TripEntity(it.id, it.name, it.currency, it.startDate, it.endDate, it.budgetPaise, it.archived, it.createdAt, it.updatedAt) })
             }
             // Originals before the refunds that reference them.
             m.insertTransactions(txs.filter { it.refundOfId == null })
@@ -168,7 +222,7 @@ class BackupRepository(
             if (s.loans != null) {
                 m.deleteLoans()
                 m.insertLoans(s.loans.map {
-                    LoanEntity(it.id, LoanKind.valueOf(it.kind), it.person, it.amountPaise, it.date, it.dueDate, it.description, it.accountId, it.createdAt, it.updatedAt)
+                    LoanEntity(it.id, LoanKind.valueOf(it.kind), it.person, it.amountPaise, it.date, it.dueDate, it.description, it.accountId, it.createdAt, it.updatedAt, splitOf = it.splitOf)
                 })
                 m.insertLoanRepayments(s.loanRepayments.orEmpty().map {
                     LoanRepaymentEntity(it.id, it.loanId, it.amountPaise, it.date, it.note, it.accountId, it.createdAt)
@@ -176,11 +230,38 @@ class BackupRepository(
             }
             m.deleteLoanLedger()
             s.loanLedgerAccountId?.let { m.insertLoanLedger(LoanLedgerEntity(accountId = it)) }
+            // Repeating rules always come from the backup: the phone's point at accounts just replaced.
+            m.deleteRecurring()
+            m.insertRecurring(s.recurring.orEmpty().map {
+                RecurringEntity(
+                    it.id, TransactionType.valueOf(it.type), it.amountPaise, it.accountId, it.toAccountId, it.categoryId,
+                    it.channel?.let(PaymentChannel::valueOf), it.provider?.let(PaymentProvider::valueOf), it.description,
+                    RepeatEvery.valueOf(it.every), it.interval, it.anchorDay, it.nextDate, it.endDate, it.autoAdd, RecurringStatus.valueOf(it.status), it.createdAt, it.updatedAt,
+                )
+            })
+            // Photos belong to the transactions just replaced: the phone's go, the backup's come in.
+            // Their files were written before this transaction; files nobody points at are tidied later.
+            db.attachmentDao().deleteAll()
+            db.attachmentDao().insertAll(written)
+        }
+        // The phone's old photos now belong to nothing.
+        val keep = written.map { it.fileName }.toSet()
+        receiptsDir?.let { dir -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dir.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() } } }
+    }
+
+    /** Writes the backup's photos into the receipts folder (under their own names) and returns their rows. */
+    private fun writeReceipts(s: BackupSnapshot): List<AttachmentEntity> {
+        val dir = receiptsDir ?: return emptyList()
+        return s.receipts.orEmpty().mapNotNull { r ->
+            val bytes = runCatching { java.util.Base64.getDecoder().decode(r.jpeg) }.getOrNull() ?: return@mapNotNull null
+            val name = java.io.File(r.fileName).name
+            runCatching { java.io.File(dir.apply { mkdirs() }, name).writeBytes(bytes) }.getOrNull() ?: return@mapNotNull null
+            AttachmentEntity(r.id, r.transactionId, name, bytes.size.toLong(), r.createdAt)
         }
     }
 
     /**
-     * Deletes every transaction, budget, savings goal, subscription, loan, account and category and puts back the defaults a new
+     * Deletes every transaction, budget, savings goal, subscription, loan, repeating rule, trip, receipt photo record, account and category and puts back the defaults a new
      * install starts with (default categories and the Cash wallet), all in one database
      * transaction: if anything fails, nothing is deleted. Part of Settings → Reset MNYBOXD.
      */
@@ -198,6 +279,9 @@ class BackupRepository(
             m.deleteSubscriptions()
             m.deleteLoans()
             m.deleteLoanLedger()
+            m.deleteRecurring()
+            m.deleteTrips()
+            db.attachmentDao().deleteAll()
             SeedData.insertDefaults(db.openHelper.writableDatabase, now)
         }
     }

@@ -94,7 +94,9 @@ class SettingsViewModel(
                 }
                 // The file is written: this backup counts for the Data Safety reminder.
                 runCatching { prefs.setLastBackupAt(System.currentTimeMillis()) }
-                _message.value = "Encrypted backup saved. Keep the password safe: without it the backup can't be opened."
+                val left = repos.backup.receiptsLeftOut
+                _message.value = "Encrypted backup saved. Keep the password safe: without it the backup can't be opened." +
+                    if (left > 0) " $left older receipt ${if (left == 1) "photo" else "photos"} didn't fit and stay only on this phone." else ""
             } catch (e: IOException) {
                 _message.value = "Couldn't write the backup. Check there's enough free space and try again."
             } catch (e: Exception) {
