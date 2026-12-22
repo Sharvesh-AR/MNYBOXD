@@ -12,6 +12,7 @@ import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.repo.AccountRepository
 import io.github.sharveshar.mnyboxd.data.repo.BudgetRepository
+import io.github.sharveshar.mnyboxd.data.repo.CardRepository
 import io.github.sharveshar.mnyboxd.data.repo.CategoryRepository
 import io.github.sharveshar.mnyboxd.data.repo.GoalRepository
 import io.github.sharveshar.mnyboxd.data.repo.LoanRepository
@@ -20,13 +21,17 @@ import io.github.sharveshar.mnyboxd.data.repo.TransactionRepository
 import io.github.sharveshar.mnyboxd.shortcut.ShortcutSettings
 import io.github.sharveshar.mnyboxd.update.AppUpdater
 import io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn
+import io.github.sharveshar.mnyboxd.reminders.CardReminders
 import io.github.sharveshar.mnyboxd.reminders.SubscriptionReminders
+import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.widget.WidgetPrefs
 import io.github.sharveshar.mnyboxd.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /** Repositories bound to one open database instance. */
@@ -38,6 +43,7 @@ class Repositories(db: MnyboxdDatabase) {
     val goals = GoalRepository(db)
     val subscriptions = SubscriptionRepository(db)
     val loans = LoanRepository(db)
+    val cards = CardRepository(db)
     val backup = BackupRepository(db)
 }
 
@@ -98,6 +104,24 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     throw e
                 } catch (e: Exception) {
                     // The database was closed under us (reset, restore). The next Ready state starts again.
+                }
+            }
+        }
+        // Card reminders and limit warnings follow the cards (balances, bills, days) and the settings.
+        appScope.launch {
+            databaseManager.state.collectLatest { state ->
+                if (state !is DatabaseState.Ready) return@collectLatest
+                val repo = CardRepository(state.database)
+                try {
+                    combine(repo.observe(Today.date), preferences.preferences) { cards, prefs -> cards to prefs }
+                        .conflate()
+                        .collect { (cards, prefs) ->
+                            runCatching { CardReminders.sync(appContext, repo, prefs, deliver = false, cards = cards) }
+                        }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // As above: the next Ready state starts again.
                 }
             }
         }

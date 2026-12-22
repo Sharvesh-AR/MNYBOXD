@@ -55,6 +55,14 @@ data class BackupAccount(
     val archived: Boolean,
     val sortOrder: Int,
     val createdAt: Long,
+    /** Credit card bill details (2.14 and later); older backups have none. */
+    val statementDay: Int? = null,
+    val dueDay: Int? = null,
+    val billReminders: Boolean = true,
+    val billFor: String? = null,
+    val billAmountPaise: Long? = null,
+    val billMinimumPaise: Long? = null,
+    val billPaid: Boolean = false,
 )
 
 @Serializable

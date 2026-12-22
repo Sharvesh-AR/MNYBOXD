@@ -231,6 +231,23 @@ class EntryViewModel(
                 )
                 f = withChannelFor(f, account?.type, p.lastChannel, p.lastProvider)
             }
+            // Paying a credit card bill: a transfer from a bank (or the last account used) to the card.
+            route.payCard > 0 -> {
+                val active = accounts.filter { !it.archived }
+                val card = active.firstOrNull { it.id == route.payCard && it.type == AccountType.CREDIT_CARD }
+                if (card == null) { loadFailed.value = true; return }
+                val from = active.firstOrNull { it.id == route.accountId && it.type.holdsBalance && it.id != card.id }
+                    ?: active.firstOrNull { it.id == p.lastAccountId && it.type.holdsBalance && it.type != AccountType.CREDIT_CARD }
+                    ?: active.firstOrNull { it.type.isBank }
+                    ?: active.firstOrNull { it.type.holdsBalance && it.type != AccountType.CREDIT_CARD }
+                f = f.copy(
+                    type = TransactionType.TRANSFER,
+                    amountText = if (Money.isValidAmount(route.amountPaise)) AmountInput.fromPaise(route.amountPaise).text else "",
+                    accountId = from?.id,
+                    toAccountId = card.id,
+                    note = "${card.name} bill".take(TransactionRules.MAX_DESCRIPTION),
+                )
+            }
             else -> {
                 val type = runCatching { TransactionType.valueOf(route.type) }.getOrDefault(TransactionType.EXPENSE)
                     .takeIf { it != TransactionType.REFUND } ?: TransactionType.EXPENSE

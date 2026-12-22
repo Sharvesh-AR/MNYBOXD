@@ -118,6 +118,8 @@ fun HomeScreen(
     onInsights: () -> Unit,
     onSettings: () -> Unit,
     onSafeToSpend: (() -> Unit)? = null,
+    cards: io.github.sharveshar.mnyboxd.ui.cards.CardsUiState? = null,
+    onCards: (() -> Unit)? = null,
 ) {
     LifecycleResumeEffect(Unit) { Today.refresh(); onPauseOrDispose { } }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -294,6 +296,17 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Credit cards at a glance (credit card tools on, Home summary on, at least one card).
+        if (cards != null && onCards != null && cards.enabled && cards.prefs.cardsOnHome && cards.active.isNotEmpty()) {
+            item(key = "cards") {
+                io.github.sharveshar.mnyboxd.ui.cards.CardsHomeCard(
+                    cards,
+                    onClick = onCards,
+                    modifier = Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter).padding(top = Space.md),
+                )
             }
         }
 

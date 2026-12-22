@@ -32,7 +32,7 @@ abstract class MnyboxdDatabase : RoomDatabase() {
     abstract fun loanDao(): LoanDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val FILE_NAME = StableNames.DATABASE_FILE
 
         /**
@@ -120,6 +120,21 @@ abstract class MnyboxdDatabase : RoomDatabase() {
                     db.execSQL("CREATE TABLE IF NOT EXISTS `loan_ledger` (`id` INTEGER NOT NULL, `account_id` INTEGER NOT NULL, PRIMARY KEY(`id`))")
                 }
             },
+            // 7: credit card bills: statement and due days, the bill as the user sees it, reminders.
+            // New columns on accounts only; every existing account keeps its values.
+            object : androidx.room.migration.Migration(6, 7) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `statement_day` INTEGER")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `due_day` INTEGER")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_reminders` INTEGER NOT NULL DEFAULT 1")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_for` TEXT")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_amount_paise` INTEGER")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_minimum_paise` INTEGER")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_paid` INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `reminded_at` INTEGER")
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `limit_alerted` INTEGER NOT NULL DEFAULT 0")
+                }
+            },
         )
     }
 }
@@ -192,6 +207,20 @@ object IntegrityTriggers {
     private const val MAX = 99_999_999_999L
 
     val statements = listOf(
+        """CREATE TRIGGER IF NOT EXISTS trg_card_bill_ins BEFORE INSERT ON accounts
+           WHEN (NEW.statement_day IS NOT NULL AND (NEW.statement_day < 1 OR NEW.statement_day > 31))
+             OR (NEW.due_day IS NOT NULL AND (NEW.due_day < 1 OR NEW.due_day > 31))
+             OR (NEW.bill_amount_paise IS NOT NULL AND (NEW.bill_amount_paise < 0 OR NEW.bill_amount_paise > $MAX))
+             OR (NEW.bill_minimum_paise IS NOT NULL AND (NEW.bill_minimum_paise < 0 OR NEW.bill_minimum_paise > $MAX))
+             OR (NEW.bill_for IS NOT NULL AND NEW.bill_for NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
+           BEGIN SELECT RAISE(ABORT, 'invalid card bill'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_card_bill_upd BEFORE UPDATE ON accounts
+           WHEN (NEW.statement_day IS NOT NULL AND (NEW.statement_day < 1 OR NEW.statement_day > 31))
+             OR (NEW.due_day IS NOT NULL AND (NEW.due_day < 1 OR NEW.due_day > 31))
+             OR (NEW.bill_amount_paise IS NOT NULL AND (NEW.bill_amount_paise < 0 OR NEW.bill_amount_paise > $MAX))
+             OR (NEW.bill_minimum_paise IS NOT NULL AND (NEW.bill_minimum_paise < 0 OR NEW.bill_minimum_paise > $MAX))
+             OR (NEW.bill_for IS NOT NULL AND NEW.bill_for NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
+           BEGIN SELECT RAISE(ABORT, 'invalid card bill'); END""",
         """CREATE TRIGGER IF NOT EXISTS trg_tx_amount_ins BEFORE INSERT ON transactions
            WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX
            BEGIN SELECT RAISE(ABORT, 'invalid amount'); END""",

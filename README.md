@@ -75,6 +75,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Savings goals:** save for a phone, a trip or a rainy day, with a target date and how much to put aside each month.
 * **Subscriptions:** Netflix, phone plans and other bills: what's due in the next 30 days and what they cost you a month and a year. Reminders if you want them, and a payment history.
 * **Lent & borrowed:** who owes you and whom you owe, with part repayments and due dates. It never counts as spending or income.
+* **Credit cards (optional):** switch them on in Settings. Each card gets its statement and due days, the bill worked out from what you recorded (or the amount on your statement), spending this cycle and the limit left. Reminders when the bill is ready, before it's due and if it's overdue, a Home pop-up, and a warning near the limit. Every part can be switched off.
 
 ### Money that adds up
 

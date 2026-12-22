@@ -36,6 +36,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
+import io.github.sharveshar.mnyboxd.data.repo.CardState
+import io.github.sharveshar.mnyboxd.domain.cards.BillStatus
+import io.github.sharveshar.mnyboxd.ui.cards.CardDuePopup
 import io.github.sharveshar.mnyboxd.reminders.DataSafety
 import io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn
 import io.github.sharveshar.mnyboxd.ui.components.OriginPopup
@@ -52,16 +55,18 @@ import java.time.ZoneId
 /**
  * What Home may ask, at most one thing per app session, a moment after Home settles and never
  * while Quick Add is open ([active] false): first, once ever, Android 13+'s notification
- * permission for Expense Check-in; then a new version of MNYBOXD, if the daily check finds one; then
+ * permission for Expense Check-in; then, once a day, credit card bills that are overdue or due soon
+ * (credit card tools and the pop-up on); then a new version of MNYBOXD, if the daily check finds one; then
  * the Data Safety reminder when it's due. A new version may also come up later in a long session,
  * when the user returns to Home on another day.
  */
 @Composable
-fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
+fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardId: Long, amountPaise: Long) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val container = LocalAppContainer.current ?: context.appContainer
     val scope = rememberCoroutineScope()
     var safety by remember { mutableStateOf(false) }
+    var cardBills by remember { mutableStateOf<List<CardState>>(emptyList()) }
     var update by rememberSaveable { mutableStateOf(false) }
     val found by container.updater.state.collectAsStateWithLifecycle()
     var askedOn by remember { mutableStateOf<LocalDate?>(null) }
@@ -75,7 +80,7 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
     }
 
     LaunchedEffect(active && resumed) {
-        if (!active || !resumed || safety || update) return@LaunchedEffect
+        if (!active || !resumed || safety || update || cardBills.isNotEmpty()) return@LaunchedEffect
         delay(1_200)
         val prefs = container.preferences.preferences.first()
         val now = System.currentTimeMillis()
@@ -93,6 +98,21 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
 
         // Back from Android's permission question: that was today's ask.
         if (askedOn == LocalDate.now()) return@LaunchedEffect
+
+        // Credit card bills that are overdue or due soon: at most once a day, if the user wants it.
+        val today = LocalDate.now(ZoneId.systemDefault())
+        if (prefs.cardsEnabled && prefs.cardPopup && prefs.cardPopupShownDay != today.toString() &&
+            container.databaseManager.state.value is DatabaseState.Ready
+        ) {
+            val due = runCatching { container.repositories.cards.getAll(today) }.getOrDefault(emptyList())
+                .filter { c -> !c.account.archived && c.bill?.unpaid == true && (c.bill.status == BillStatus.OVERDUE || c.bill.daysLeft <= prefs.cardPopupDays) }
+                .sortedBy { it.bill!!.due }
+            if (due.isNotEmpty() && DataSafety.claimSession()) {
+                container.preferences.setCardPopupShownDay(today.toString())
+                cardBills = due
+                return@LaunchedEffect
+            }
+        }
 
         val release = container.updater.findOffer()
         if (release != null) {
@@ -124,6 +144,18 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit) {
 
     // (The release is gone if Android restarted the app behind the pop-up; Home's arrow is still there.)
     UpdatePopup(visible = update && found.release != null, anchor = null, onClose = { update = false })
+    CardDuePopup(
+        visible = cardBills.isNotEmpty(),
+        bills = cardBills,
+        today = LocalDate.now(ZoneId.systemDefault()),
+        onPay = { c -> cardBills = emptyList(); onPayCard(c.id, c.bill?.leftPaise ?: 0L) },
+        onPaid = { c ->
+            cardBills = cardBills.filter { it.id != c.id }
+            val statement = c.bill?.statement ?: return@CardDuePopup
+            scope.launch { runCatching { container.repositories.cards.setPaid(c.id, statement, true) } }
+        },
+        onLater = { cardBills = emptyList() },
+    )
     DataSafetyPopup(
         visible = safety,
         onExport = { safety = false; onExportBackup() },

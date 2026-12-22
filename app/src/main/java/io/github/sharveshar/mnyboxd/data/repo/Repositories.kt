@@ -11,6 +11,7 @@ import io.github.sharveshar.mnyboxd.data.db.BudgetEntity
 import io.github.sharveshar.mnyboxd.data.db.BudgetOverrideEntity
 import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
+import io.github.sharveshar.mnyboxd.domain.cards.CardRules
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
@@ -34,6 +35,10 @@ data class AccountInput(
     val linkedAccountId: Long?,
     val creditLimitPaise: Long?,
     val colorIndex: Int,
+    /** Credit cards: the statement and due days of the month (both or neither), and bill reminders. */
+    val statementDay: Int? = null,
+    val dueDay: Int? = null,
+    val billReminders: Boolean = true,
 )
 
 class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -> Long = System::currentTimeMillis) {
@@ -58,6 +63,9 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
                 colorIndex = input.colorIndex.coerceIn(0, 9),
                 sortOrder = dao.maxSortOrder() + 1,
                 createdAt = clock(),
+                statementDay = input.statementDay.takeIf { input.type == AccountType.CREDIT_CARD },
+                dueDay = input.dueDay.takeIf { input.type == AccountType.CREDIT_CARD },
+                billReminders = input.billReminders,
             ),
         )
         WriteResult.Ok(id)
@@ -78,6 +86,9 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
                 linkedAccountId = input.linkedAccountId.takeIf { input.type == AccountType.DEBIT_CARD },
                 creditLimitPaise = input.creditLimitPaise.takeIf { input.type == AccountType.CREDIT_CARD },
                 colorIndex = input.colorIndex.coerceIn(0, 9),
+                statementDay = input.statementDay.takeIf { input.type == AccountType.CREDIT_CARD },
+                dueDay = input.dueDay.takeIf { input.type == AccountType.CREDIT_CARD },
+                billReminders = input.billReminders,
             ),
         )
         WriteResult.Ok(id)
@@ -117,6 +128,11 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
             ) return "Debit cards are linked to this account"
         }
         input.creditLimitPaise?.let { if (it < 0 || it > Money.MAX_PAISE) return "Credit limit is out of range" }
+        if (input.type == AccountType.CREDIT_CARD) {
+            CardRules.dayProblem(input.statementDay, "statement day")?.let { return it }
+            CardRules.dayProblem(input.dueDay, "due day")?.let { return it }
+            if ((input.statementDay == null) != (input.dueDay == null)) return "Choose both the statement day and the due day"
+        }
         return null
     }
 

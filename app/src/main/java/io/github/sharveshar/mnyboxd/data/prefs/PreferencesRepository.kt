@@ -9,10 +9,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.sharveshar.mnyboxd.AppTab
+import io.github.sharveshar.mnyboxd.domain.cards.CardAlertSettings
+import io.github.sharveshar.mnyboxd.domain.cards.CardRules
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
 import io.github.sharveshar.mnyboxd.ui.navigation.DockOrder
@@ -66,6 +69,22 @@ data class UserPreferences(
     /** The version the update pop-up last showed, and when (epoch millis). */
     val updateOfferedVersion: String? = null,
     val updateOfferedAt: Long? = null,
+    /**
+     * Credit card tools: bills, due dates, reminders and the Credit cards page. Off until the user
+     * turns it on; cards stay ordinary accounts either way.
+     */
+    val cardsEnabled: Boolean = false,
+    /** Which reminders cards get, and when. */
+    val cardAlerts: CardAlertSettings = CardAlertSettings(),
+    /** Warn once a card has used this percent of its limit; null = never. */
+    val cardLimitAlert: Int? = CardRules.DEFAULT_LIMIT_ALERT,
+    /** Show a pop-up on Home when a bill is due within [cardPopupDays] days or overdue. */
+    val cardPopup: Boolean = true,
+    val cardPopupDays: Int = CardRules.DEFAULT_POPUP_DAYS,
+    /** The day ("2026-12-22") Home last showed the card bill pop-up; at most once a day. */
+    val cardPopupShownDay: String? = null,
+    /** Show the credit cards summary on Home. */
+    val cardsOnHome: Boolean = true,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = StableNames.PREFERENCES_FILE)
@@ -104,7 +123,22 @@ class PreferencesRepository(private val context: Context) {
         val updateCheckedAt = longPreferencesKey("update_checked_at")
         val updateOfferedVersion = stringPreferencesKey("update_offered_version")
         val updateOfferedAt = longPreferencesKey("update_offered_at")
+        val cardsEnabled = booleanPreferencesKey("cards_enabled")
+        val cardDays = stringPreferencesKey("card_reminder_days")
+        val cardOnStatement = booleanPreferencesKey("card_statement_alert")
+        val cardOverdue = booleanPreferencesKey("card_overdue_alert")
+        val cardHour = intPreferencesKey("card_reminder_hour")
+        /** Percent, or 0 for never. */
+        val cardLimitAlert = intPreferencesKey("card_limit_alert")
+        val cardPopup = booleanPreferencesKey("card_popup")
+        val cardPopupDays = intPreferencesKey("card_popup_days")
+        val cardPopupShownDay = stringPreferencesKey("card_popup_shown_day")
+        val cardsOnHome = booleanPreferencesKey("cards_on_home")
     }
+
+    /** "0,1,3" → {0, 1, 3}, keeping only the offered choices; "" is no days-before reminders. */
+    internal fun parseDays(raw: String?): Set<Int> = raw?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
+        ?.filter { it in CardAlertSettings.DAY_CHOICES }?.toSet() ?: CardAlertSettings.DEFAULT_DAYS
 
     val preferences: Flow<UserPreferences> = context.dataStore.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
@@ -131,6 +165,22 @@ class PreferencesRepository(private val context: Context) {
                 updateCheckedAt = p[Keys.updateCheckedAt],
                 updateOfferedVersion = p[Keys.updateOfferedVersion],
                 updateOfferedAt = p[Keys.updateOfferedAt],
+                cardsEnabled = p[Keys.cardsEnabled] ?: false,
+                cardAlerts = CardAlertSettings(
+                    daysBefore = parseDays(p[Keys.cardDays]),
+                    onStatement = p[Keys.cardOnStatement] ?: true,
+                    overdue = p[Keys.cardOverdue] ?: true,
+                    hour = p[Keys.cardHour]?.takeIf { it in 0..23 } ?: CardAlertSettings.DEFAULT_HOUR,
+                ),
+                cardLimitAlert = when (val v = p[Keys.cardLimitAlert]) {
+                    null -> CardRules.DEFAULT_LIMIT_ALERT
+                    0 -> null
+                    else -> v.takeIf { it in CardRules.LIMIT_ALERT_CHOICES } ?: CardRules.DEFAULT_LIMIT_ALERT
+                },
+                cardPopup = p[Keys.cardPopup] ?: true,
+                cardPopupDays = p[Keys.cardPopupDays]?.takeIf { it in CardRules.POPUP_DAY_CHOICES } ?: CardRules.DEFAULT_POPUP_DAYS,
+                cardPopupShownDay = p[Keys.cardPopupShownDay],
+                cardsOnHome = p[Keys.cardsOnHome] ?: true,
             )
         }
 
@@ -171,6 +221,19 @@ class PreferencesRepository(private val context: Context) {
     /** Starts the Data Safety clock the first time it's checked; later calls change nothing. */
     suspend fun startDataSafetyClock(millis: Long) = context.dataStore.edit { if (it[Keys.dataSafetySince] == null) it[Keys.dataSafetySince] = millis }
     suspend fun setBillsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.billsEnabled] = enabled }
+    suspend fun setCardsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.cardsEnabled] = enabled }
+    suspend fun setCardReminderDays(days: Set<Int>) = context.dataStore.edit {
+        it[Keys.cardDays] = days.filter { d -> d in CardAlertSettings.DAY_CHOICES }.sorted().joinToString(",")
+    }
+    suspend fun setCardStatementAlert(on: Boolean) = context.dataStore.edit { it[Keys.cardOnStatement] = on }
+    suspend fun setCardOverdueAlert(on: Boolean) = context.dataStore.edit { it[Keys.cardOverdue] = on }
+    suspend fun setCardReminderHour(hour: Int) = context.dataStore.edit { it[Keys.cardHour] = hour.coerceIn(0, 23) }
+    /** [percent] null turns the limit warning off. */
+    suspend fun setCardLimitAlert(percent: Int?) = context.dataStore.edit { it[Keys.cardLimitAlert] = percent ?: 0 }
+    suspend fun setCardPopup(on: Boolean) = context.dataStore.edit { it[Keys.cardPopup] = on }
+    suspend fun setCardPopupDays(days: Int) = context.dataStore.edit { it[Keys.cardPopupDays] = days }
+    suspend fun setCardPopupShownDay(day: String) = context.dataStore.edit { it[Keys.cardPopupShownDay] = day }
+    suspend fun setCardsOnHome(on: Boolean) = context.dataStore.edit { it[Keys.cardsOnHome] = on }
     suspend fun setTourPending(pending: Boolean) = context.dataStore.edit { it[Keys.tourPending] = pending }
 
     /** Saves the dock's tab order, normalised so every tab is stored exactly once. */
