@@ -137,6 +137,7 @@ fun TransactionDetailScreen(
     val billAnchor = rememberOriginAnchor()
     val messages = LocalAppMessages.current
     val container = LocalAppContainer.current ?: LocalContext.current.appContainer
+    val receiptsOn = container.preferences.preferences.collectAsStateWithLifecycle(null).value?.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECEIPTS) == true
     LaunchedEffect(Unit) {
         viewModel.deleted.collect { removed ->
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -220,6 +221,10 @@ fun TransactionDetailScreen(
                 row.channel?.let { DetailRow("Method", it.label) }
                 row.provider?.let { DetailRow("App", it.label) }
                 if (row.description.isNotBlank()) DetailRow("Note", row.description)
+            }
+            TransactionExtraDetails(container, row)
+            if (row.type != TransactionType.TRANSFER && receiptsOn || row.receipts > 0) {
+                ReceiptsSection(container, row.id)
             }
             if (row.type == TransactionType.EXPENSE && state.refunds.isNotEmpty()) {
                 SectionHeader("Refunds · ${Money.format(state.refundedPaise)} returned", Modifier.padding(top = Space.md))

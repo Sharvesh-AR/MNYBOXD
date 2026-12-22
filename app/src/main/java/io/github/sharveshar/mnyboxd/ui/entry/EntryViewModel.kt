@@ -11,6 +11,11 @@ import androidx.navigation.toRoute
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.core.money.AmountInput
 import io.github.sharveshar.mnyboxd.data.prefs.Feature
+import io.github.sharveshar.mnyboxd.data.repo.SplitMath
+import io.github.sharveshar.mnyboxd.data.repo.SplitShare
+import io.github.sharveshar.mnyboxd.data.repo.TripSummary
+import io.github.sharveshar.mnyboxd.domain.currency.Currencies
+import io.github.sharveshar.mnyboxd.domain.model.RepeatEvery
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
@@ -74,9 +79,39 @@ data class EntryForm(
     val foreignText: String = "",
     /** Rupees per one unit of [foreignCurrency], as typed ("83.25"). */
     val rateText: String = "",
+    /** Repeat it from the next date on (new transactions only). */
+    val repeat: RepeatEvery? = null,
+    /** Split with these friends (new expenses only). */
+    val split: List<SplitFriend> = emptyList(),
+    val splitEqual: Boolean = true,
+    /** The friend who paid the whole bill; null when the user did. */
+    val splitPaidBy: String? = null,
+    /** Receipt photos picked (content URIs), stored when it's saved. */
+    val receipts: List<String> = emptyList(),
 ) {
     val amount: AmountInput get() = AmountInput(amountText)
+    val splitting: Boolean get() = split.isNotEmpty() && type == TransactionType.EXPENSE && editId == null
+    val inCurrency: Boolean get() = foreignCurrency != null && type != TransactionType.TRANSFER
+    /** What the keypad is typing: the foreign amount while paying in another currency. */
+    val keypad: AmountInput get() = if (inCurrency) AmountInput(foreignText) else AmountInput(amountText)
+
+    /** Friends' parts: equal, or as typed. */
+    fun shares(): List<SplitShare> {
+        val total = amount.paise ?: return emptyList()
+        return if (splitEqual) SplitMath.equal(total, split.map { it.name }).second
+        else split.map { SplitShare(it.name, AmountInput(it.amountText.replace(",", "")).paise ?: 0) }
+    }
+
+    /** The user's own part of a split bill, or null when it doesn't work out. */
+    fun myShare(): Long? {
+        val total = amount.paise ?: return null
+        return if (splitEqual) SplitMath.equal(total, split.map { it.name }).first else SplitMath.mine(total, shares())
+    }
 }
+
+/** A friend in a split, and their part as typed (used when not splitting equally). */
+@Serializable
+data class SplitFriend(val name: String, val amountText: String = "")
 
 @Immutable
 data class EntryUiState(
@@ -92,6 +127,10 @@ data class EntryUiState(
     val loadFailed: Boolean = false,
     /** Optional features that are switched on (Settings → Features). */
     val features: Set<Feature> = Feature.entries.filter { it.default }.toSet(),
+    /** Trips that aren't archived, for the Trip choice. */
+    val trips: List<TripSummary> = emptyList(),
+    /** Names from Lent & borrowed, offered when splitting. */
+    val people: List<String> = emptyList(),
 ) {
     val isEdit get() = form.editId != null
     val isRefund get() = form.type == TransactionType.REFUND && form.refundOf != null
@@ -117,6 +156,8 @@ class EntryViewModel(
     private val prefs: PreferencesRepository,
     private val handle: SavedStateHandle,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** MNYBOXD's context, for storing receipt photos; null leaves photos out (tests). */
+    private val files: android.content.Context? = null,
 ) : ViewModel() {
     private val route = handle.toRoute<EntryRoute>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -140,6 +181,8 @@ class EntryViewModel(
     val events = _events.receiveAsFlow()
 
     private val accountsFlow = repos.accounts.observeWithBalances()
+    private val tripsFlow = repos.trips.observeAll().map { all -> all.filter { !it.trip.archived } }
+    private val people = MutableStateFlow<List<String>>(emptyList())
     private val categoriesFlow = repos.categories.observeAll()
 
     val state: StateFlow<EntryUiState> = combine(
@@ -148,11 +191,13 @@ class EntryViewModel(
         // Recently used order is read once per Quick Add: saving must not reshuffle the chips
         // behind the confirmation. The next Quick Add picks up the new order.
         combine(categoriesFlow, repos.categories.observeRecentlyUsed(TransactionType.EXPENSE).take(1), repos.categories.observeRecentlyUsed(TransactionType.INCOME).take(1)) { c, re, ri -> Triple(c, re, ri) },
-        combine(errors, saving, refundInfo, loadFailed, prefs.preferences) { e, s, r, l, p -> listOf(e, s, r, l, Feature.entries.filter(p::has).toSet()) },
+        combine(errors, saving, refundInfo, loadFailed, combine(prefs.preferences, tripsFlow, people) { p, t, pe -> Triple(p, t, pe) }) { e, s, r, l, (p, t, pe) -> listOf(e, s, r, l, Feature.entries.filter(p::has).toSet(), t, pe) },
     ) { f, accountRows, (cats, recentExpense, recentIncome), misc ->
         @Suppress("UNCHECKED_CAST") val errs = misc[0] as List<ValidationError>
         @Suppress("UNCHECKED_CAST") val refund = misc[2] as Pair<Long?, String?>
         @Suppress("UNCHECKED_CAST") val features = misc[4] as Set<Feature>
+        @Suppress("UNCHECKED_CAST") val tripList = misc[5] as List<TripSummary>
+        @Suppress("UNCHECKED_CAST") val peopleList = misc[6] as List<String>
         val allAccounts = AccountUi.from(accountRows)
         val visibleAccounts = allAccounts.filter { !it.archived || it.id == f.accountId || it.id == f.toAccountId }
         val kind = if (f.type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
@@ -171,11 +216,14 @@ class EntryViewModel(
             refundOfLabel = refund.second,
             loadFailed = misc[3] as Boolean,
             features = features,
+            trips = tripList,
+            people = peopleList,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntryUiState(form = form.value))
 
     init {
         if (!form.value.initialized) viewModelScope.launch { initialise() } else if (form.value.refundOf != null) viewModelScope.launch { loadRefundInfo(form.value.refundOf!!) }
+        viewModelScope.launch { runCatching { people.value = repos.loans.people() } }
     }
 
     private suspend fun initialise() {
@@ -273,6 +321,13 @@ class EntryViewModel(
                     ?: active.firstOrNull()
                 f = f.copy(type = type, accountId = account?.id)
                 f = withChannelFor(f, account?.type, p.lastChannel, p.lastProvider)
+                // A trip that's on: what's added now is part of it, in its currency.
+                if (p.has(Feature.CURRENCY) && type != TransactionType.TRANSFER) {
+                    val today = java.time.LocalDate.now()
+                    tripsFlow.first().firstOrNull { it.isOn(today) }?.let { t ->
+                        f = f.copy(tripId = t.trip.id, foreignCurrency = t.trip.currency, rateText = t.trip.currency?.let { p.currencyRates[it] }.orEmpty())
+                    }
+                }
             }
         }
         update(f.copy(initialized = true))
@@ -306,14 +361,89 @@ class EntryViewModel(
 
     // --- Intents from the UI -------------------------------------------------------------------
 
-    fun digit(d: Char) = update(form.value.copy(amountText = form.value.amount.appendDigit(d).text))
-    fun decimal() = update(form.value.copy(amountText = form.value.amount.appendDecimal().text))
-    fun backspace() = update(form.value.copy(amountText = form.value.amount.backspace().text))
-    fun clearAmount() = update(form.value.copy(amountText = ""))
+    /** The keypad types rupees, or the other currency (and the rupees follow at the typed rate). */
+    private fun key(change: (AmountInput) -> AmountInput) {
+        val f = form.value
+        update(if (f.inCurrency) converted(f.copy(foreignText = change(AmountInput(f.foreignText)).text)) else f.copy(amountText = change(f.amount).text))
+    }
+
+    /** Rupees for the foreign amount at the rate typed; empty until both make sense. */
+    private fun converted(f: EntryForm): EntryForm {
+        val foreign = AmountInput(f.foreignText).paise
+        val paise = foreign?.let { io.github.sharveshar.mnyboxd.domain.currency.Currencies.toPaise(it, f.rateText) }
+        return f.copy(amountText = paise?.let { AmountInput.fromPaise(it).text }.orEmpty())
+    }
+
+    fun digit(d: Char) = key { it.appendDigit(d) }
+    fun decimal() = key { it.appendDecimal() }
+    fun backspace() = key { it.backspace() }
+    fun clearAmount() = key { AmountInput() }
     /** Calculator keys: '+', '-', '*' or '/'. */
-    fun operator(op: Char) = update(form.value.copy(amountText = form.value.amount.appendOperator(op).text))
+    fun operator(op: Char) = key { it.appendOperator(op) }
     /** "=": the sum becomes its result. */
-    fun equalsKey() = update(form.value.copy(amountText = form.value.amount.equals().text))
+    fun equalsKey() = key { it.equals() }
+
+    // --- Repeat, split, trip, currency, receipts ------------------------------------------------
+
+    fun setRepeat(e: RepeatEvery?) = update(form.value.copy(repeat = e, split = if (e != null) emptyList() else form.value.split))
+
+    fun addFriend(name: String) {
+        val n = io.github.sharveshar.mnyboxd.domain.loans.LoanRules.clean(name).trim().take(40)
+        val f = form.value
+        if (n.isEmpty() || f.split.any { it.name.equals(n, ignoreCase = true) } || f.split.size >= 20) return
+        update(f.copy(split = f.split + SplitFriend(n), repeat = null))
+    }
+
+    fun removeFriend(name: String) {
+        val f = form.value
+        update(f.copy(split = f.split.filterNot { it.name == name }, splitPaidBy = f.splitPaidBy.takeIf { it != name }))
+    }
+
+    fun setSplitEqual(on: Boolean) {
+        val f = form.value
+        // Switching to amounts starts from the equal parts.
+        val split = if (!on && f.splitEqual) f.shares().map { SplitFriend(it.person, AmountInput.fromPaise(it.amountPaise).text) } else f.split
+        update(f.copy(splitEqual = on, split = split))
+    }
+
+    fun setShare(name: String, text: String) = update(form.value.copy(split = form.value.split.map { if (it.name == name) it.copy(amountText = text.take(14)) else it }))
+    fun setPaidBy(name: String?) = update(form.value.copy(splitPaidBy = name))
+    fun clearSplit() = update(form.value.copy(split = emptyList(), splitPaidBy = null, splitEqual = true))
+
+    fun setTrip(id: Long?) {
+        val f = form.value
+        val trip = state.value.trips.firstOrNull { it.trip.id == id }?.trip
+        var next = f.copy(tripId = id)
+        // Choosing a trip abroad switches to its currency (if no other one is chosen).
+        if (trip?.currency != null && f.foreignCurrency == null) next = withCurrency(next, trip.currency)
+        update(next)
+    }
+
+    fun setCurrency(code: String?) = update(if (code == null) form.value.copy(foreignCurrency = null, foreignText = "") else withCurrency(form.value, code))
+
+    private fun withCurrency(f: EntryForm, code: String): EntryForm {
+        val rate = f.rateText.takeIf { f.foreignCurrency == code && it.isNotEmpty() } ?: rates[code].orEmpty()
+        // What was typed becomes the amount in that currency.
+        val foreign = if (f.foreignCurrency == null) f.amountText.takeIf { !AmountInput(it).isSum }.orEmpty() else f.foreignText
+        return converted(f.copy(foreignCurrency = code, rateText = rate, foreignText = foreign))
+    }
+
+    fun setRate(text: String) {
+        val t = text.filter { it.isDigit() || it == '.' }.take(13)
+        update(converted(form.value.copy(rateText = t)))
+    }
+
+    fun addReceipts(uris: List<String>) {
+        val f = form.value
+        update(f.copy(receipts = (f.receipts + uris).distinct().take(MAX_RECEIPTS)))
+    }
+
+    fun removeReceipt(uri: String) = update(form.value.copy(receipts = form.value.receipts - uri))
+
+    private var rates: Map<String, String> = emptyMap()
+    init {
+        viewModelScope.launch { prefs.preferences.collect { rates = it.currencyRates } }
+    }
 
     fun setType(type: TransactionType) {
         if (type == TransactionType.REFUND || form.value.refundOf != null) return
@@ -412,7 +542,13 @@ class EntryViewModel(
                     foreignCurrency = f.foreignCurrency.takeIf { f.type != TransactionType.TRANSFER && AmountInput(f.foreignText).isValid },
                     foreignAmount = AmountInput(f.foreignText).paise.takeIf { f.foreignCurrency != null && f.type != TransactionType.TRANSFER },
                 )
-                when (val r = repos.transactions.save(draft, f.clientRef, f.editId)) {
+                val result = if (f.splitting) {
+                    repos.splits.save(draft, f.clientRef, f.shares(), f.splitPaidBy, f.note)
+                } else {
+                    repos.transactions.save(draft, f.clientRef, f.editId)
+                }
+                if (result is SaveResult.Saved) afterSave(result.id, f)
+                when (val r = result) {
                     is SaveResult.Saved -> {
                         if (f.type == TransactionType.EXPENSE && f.accountId != null) {
                             runCatching { prefs.rememberPaymentChoice(f.accountId, f.channel, f.provider) }
@@ -424,6 +560,34 @@ class EntryViewModel(
                 }
             } finally {
                 saving.value = false
+            }
+        }
+    }
+
+    /** Repeat, receipts and the rate: after the transaction itself is safely saved; none of them can undo it. */
+    private suspend fun afterSave(id: Long, f: EntryForm) {
+        if (f.inCurrency && Currencies.parseRate(f.rateText) != null) runCatching { prefs.rememberRate(f.foreignCurrency!!, f.rateText) }
+        val ctx = files
+        if (ctx != null && f.receipts.isNotEmpty()) {
+            f.receipts.forEach { uri -> runCatching { repos.attachments.add(ctx, id, android.net.Uri.parse(uri)) } }
+            // Photos the camera took for this went into MNYBOXD's cache; they're copied now.
+            runCatching { java.io.File(ctx.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
+        }
+        val every = f.repeat
+        if (every != null && f.editId == null && f.refundOf == null && !f.splitting) {
+            runCatching {
+                val zone = java.time.ZoneId.systemDefault()
+                val date = java.time.Instant.ofEpochMilli(f.occurredAt).atZone(zone).toLocalDate()
+                val start = io.github.sharveshar.mnyboxd.domain.recurring.RepeatMath.next(date, every, 1, date.dayOfMonth)
+                repos.transactions.getById(id)?.let { t ->
+                    repos.recurring.create(
+                        io.github.sharveshar.mnyboxd.data.repo.RecurringInput(
+                            type = t.type, amountPaise = t.amountPaise, accountId = t.accountId, toAccountId = t.toAccountId,
+                            categoryId = t.categoryId, channel = t.channel, provider = t.provider, description = t.description,
+                            every = every, start = start,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -446,5 +610,8 @@ class EntryViewModel(
         return ofKind.sortedWith(compareBy({ rank[it.id] ?: Int.MAX_VALUE }, { it.sortOrder })).map(CategoryUi::from)
     }
 
-    private companion object { const val KEY_FORM = "entry_form" }
+    private companion object {
+        const val KEY_FORM = "entry_form"
+        const val MAX_RECEIPTS = 6
+    }
 }

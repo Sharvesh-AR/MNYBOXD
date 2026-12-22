@@ -850,7 +850,7 @@ fun NavGraphBuilder.quickAddDestinations(nav: NavHostController) {
     dialog<EntryRoute>(dialogProperties = sheetDialog) { back ->
         val route = back.toRoute<EntryRoute>()
         EntryScreen(
-            viewModel = mnyboxdViewModel { c, h -> EntryViewModel(c.repositories, c.preferences, h) },
+            viewModel = mnyboxdViewModel { c, h -> EntryViewModel(c.repositories, c.preferences, h, files = c.context) },
             startVoice = route.startVoice,
             onClose = { nav.popIfTop(back) },
             onAddAccount = { nav.navigate(AccountEditSheetRoute()) },

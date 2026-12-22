@@ -611,6 +611,10 @@ interface LoanDao {
     @Query("$LOAN_SELECT ORDER BY l.date DESC, l.id DESC")
     fun observeAll(): Flow<List<LoanRow>>
 
+    /** The friends' shares of a split expense. */
+    @Query("$LOAN_SELECT WHERE l.split_of = :ref ORDER BY l.id")
+    fun observeSplit(ref: String): Flow<List<LoanRow>>
+
     @Query("$LOAN_SELECT WHERE l.id = :id")
     fun observe(id: Long): Flow<LoanRow?>
 

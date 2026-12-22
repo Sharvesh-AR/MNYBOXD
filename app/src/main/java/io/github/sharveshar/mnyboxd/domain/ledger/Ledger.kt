@@ -144,6 +144,8 @@ enum class ValidationError(val message: String) {
     DESCRIPTION_TOO_LONG("Description is too long"),
     HAS_REFUNDS("This expense has refunds: it must stay an expense of at least the refunded amount"),
     NOT_FOUND("This transaction no longer exists"),
+    SPLIT_INVALID("Check the split: each friend needs a name and an amount, and your share must be more than ₹0"),
+    SPLIT_FAILED("The split couldn't be saved. Is the Lent & borrowed account archived?"),
 }
 
 sealed interface RuleResult {

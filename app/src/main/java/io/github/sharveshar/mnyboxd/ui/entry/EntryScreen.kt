@@ -180,7 +180,15 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION }
+private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION, REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS }
+
+private fun Extra.popup(): Popup = when (this) {
+    Extra.REPEAT -> Popup.REPEAT
+    Extra.SPLIT -> Popup.SPLIT
+    Extra.TRIP -> Popup.TRIP
+    Extra.CURRENCY -> Popup.CURRENCY
+    Extra.RECEIPTS -> Popup.RECEIPTS
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -205,6 +213,7 @@ fun EntryScreen(
     val micAnchor = rememberOriginAnchor()
     val categoryAnchor = rememberOriginAnchor()
     val dateAnchor = rememberOriginAnchor()
+    val extraAnchors = Extra.entries.associateWith { rememberOriginAnchor() }
     val accountAnchor = rememberOriginAnchor()
     val toAccountAnchor = rememberOriginAnchor()
 
@@ -341,13 +350,40 @@ fun EntryScreen(
                 }
 
                 // --- Amount + when ---------------------------------------------------------------
+                val currency = f.foreignCurrency?.takeIf { f.inCurrency }
                 AmountDisplay(
-                    f.amount.display(),
-                    f.amount.text.isEmpty(),
+                    f.keypad.display(),
+                    f.keypad.text.isEmpty(),
                     f.type,
                     compact = compact,
-                    sum = f.amount.sumDisplay(),
+                    sum = f.keypad.sumDisplay(),
+                    symbol = currency?.let { io.github.sharveshar.mnyboxd.domain.currency.Currencies.find(it)?.symbol ?: it } ?: "₹",
                 )
+                // Paying in another currency: what it is in rupees, and at what rate.
+                if (currency != null) {
+                    Text(
+                        when {
+                            io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRate(f.rateText) == null -> "Tap $currency below to type the rate in rupees"
+                            f.amount.paise != null -> "= ${Money.format(f.amount.paise!!)} at ₹${f.rateText} per $currency"
+                            else -> "At ₹${f.rateText} per $currency"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Mnyboxd.colors.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
+                    )
+                }
+                // Splitting: what the user's own part is.
+                if (f.splitting) {
+                    val mine = f.myShare()
+                    Text(
+                        if (mine != null) "Your share ${Money.format(mine)} · split ${f.split.size + 1} ways" else "Check the split",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (mine != null) Mnyboxd.colors.muted else Mnyboxd.colors.negative,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
+                    )
+                }
                 val errorText = state.errors.firstOrNull()?.message
                 AnimatedVisibility(errorText != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Text(
@@ -449,6 +485,7 @@ fun EntryScreen(
                             modifier = Modifier.padding(horizontal = Space.gutter),
                         )
                     }
+                    EntryExtrasRow(state, extraAnchors) { popup = it.popup() }
                     AnimatedVisibility(moreState, enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = 500f)), exit = fadeOut(tween(120)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f))) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.sm + Space.xxs)) {
                             if (methods) {
@@ -510,7 +547,7 @@ fun EntryScreen(
                         calculator = Feature.CALCULATOR in state.features,
                         onOperator = viewModel::operator,
                         onEquals = viewModel::equalsKey,
-                        canEquals = f.amount.isSum,
+                        canEquals = f.keypad.isSum,
                     )
                 }
                 Spacer(Modifier.height(Space.sm))
@@ -571,6 +608,11 @@ fun EntryScreen(
         onNew = { popup = Popup.NONE; onAddAccount() },
         onDismiss = { popup = Popup.NONE },
     )
+    RepeatPopup(popup == Popup.REPEAT, extraAnchors.getValue(Extra.REPEAT), state, onPick = viewModel::setRepeat, onDismiss = { popup = Popup.NONE })
+    SplitPopup(popup == Popup.SPLIT, extraAnchors.getValue(Extra.SPLIT), state, viewModel, onDismiss = { popup = Popup.NONE })
+    TripPopup(popup == Popup.TRIP, extraAnchors.getValue(Extra.TRIP), state, onPick = { viewModel.setTrip(it); popup = Popup.NONE }, onDismiss = { popup = Popup.NONE })
+    CurrencyPopup(popup == Popup.CURRENCY, extraAnchors.getValue(Extra.CURRENCY), state, viewModel, onDismiss = { popup = Popup.NONE })
+    ReceiptsPopup(popup == Popup.RECEIPTS, extraAnchors.getValue(Extra.RECEIPTS), state, viewModel, onDismiss = { popup = Popup.NONE })
     DateTimePopup(
         visible = popup == Popup.DATE,
         anchor = dateAnchor,
@@ -871,7 +913,7 @@ private fun FieldLabel(text: String) {
 }
 
 @Composable
-private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier, sum: String = "") {
+private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier, sum: String = "", symbol: String = "₹") {
     val color = when {
         empty -> Mnyboxd.colors.muted.copy(alpha = 0.6f)
         type == TransactionType.INCOME || type == TransactionType.REFUND -> Mnyboxd.colors.positive
@@ -905,11 +947,11 @@ private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, c
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier.semantics(mergeDescendants = true) {
-                contentDescription = if (empty) "Amount, empty" else "Amount ${spokenAmount(Money.parseRupees(text) ?: 0)}"
+                contentDescription = if (empty) "Amount, empty" else if (symbol != "₹") "Amount $text $symbol" else "Amount ${spokenAmount(Money.parseRupees(text) ?: 0)}"
                 liveRegion = LiveRegionMode.Polite
             },
         ) {
-            Text("₹", style = style.copy(fontSize = size * 0.7f), color = if (empty) Mnyboxd.colors.muted else color)
+            Text(symbol, style = style.copy(fontSize = size * (if (symbol.length > 1) 0.45f else 0.7f)), color = if (empty) Mnyboxd.colors.muted else color)
             Spacer(Modifier.width(Space.xs))
             TypingAmount(text, empty = empty, style = style, color = color, caretColor = MaterialTheme.colorScheme.primary)
         }

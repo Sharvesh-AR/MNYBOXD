@@ -50,12 +50,15 @@ class Repositories(db: MnyboxdDatabase) {
     val recurring = io.github.sharveshar.mnyboxd.data.repo.RecurringRepository(db)
     val trips = io.github.sharveshar.mnyboxd.data.repo.TripRepository(db)
     val attachments = io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository(db)
+    val splits = io.github.sharveshar.mnyboxd.data.repo.SplitRepository(db)
     val backup = BackupRepository(db)
 }
 
 /** Minimal manual dependency container; avoids a DI framework dependency. */
 class AppContainer(context: Context, private val testUpdater: AppUpdater? = null) {
     private val appContext = context.applicationContext
+    /** For work that needs MNYBOXD's own files (receipt photos). */
+    val context: Context get() = appContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val databaseManager = DatabaseManager(context.applicationContext)
     val preferences = PreferencesRepository(context.applicationContext)

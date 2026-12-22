@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Downloaded updates only (AppUpdater writes them to cache/updates). -->
+<!--
+  Downloaded updates (AppUpdater writes them to cache/updates), and photos the camera takes for a
+  receipt (cache/camera, handed to the camera app once, then copied into MNYBOXD and deleted).
+-->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="camera" path="camera/" />
 </paths>
