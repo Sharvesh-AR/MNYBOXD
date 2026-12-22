@@ -3,6 +3,10 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -164,7 +168,7 @@ fun WeekRecapCard(recap: Recap, today: LocalDate, names: Map<Long, CategoryUi>, 
 
 /** A month at a glance: what went out, what came in, and what stood out. */
 @Composable
-fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<Long, CategoryUi>, modifier: Modifier = Modifier) {
+fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<Long, CategoryUi>, modifier: Modifier = Modifier, canShare: Boolean = false) {
     val current = YearMonth.from(today) == month
     val previous = month.minusMonths(1).format(Formats.month)
     SectionCard(modifier, padding = Space.xl) {
@@ -198,6 +202,34 @@ fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<
             add { m -> Fact(if (saved < 0) "Overspent" else "Saved", Money.format(kotlin.math.abs(saved)), if (recap.incomePaise > 0) "income minus spending" else null, m, valueColor = if (saved < 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface) }
         }
         FactGrid(facts)
+        if (canShare && recap.hasSpending) ShareRecapButton(recap, month, recap.topCategoryId?.let(names::get)?.name)
+    }
+}
+
+/** Share the month as a picture, with or without the amounts. */
+@Composable
+private fun ShareRecapButton(recap: Recap, month: YearMonth, topCategory: String?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var ask by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Spacer(Modifier.height(Space.md))
+    androidx.compose.material3.OutlinedButton(onClick = { ask = true }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.Share, contentDescription = null)
+        Spacer(Modifier.width(Space.sm))
+        Text("Share this month")
+    }
+    if (ask) {
+        fun go(amounts: Boolean) {
+            ask = false
+            scope.launch { runCatching { RecapShare.share(context, RecapShare.render(recap, month, topCategory, amounts), month) } }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { ask = false },
+            title = { Text("Share this month") },
+            text = { Text("A picture of ${month.format(Formats.month)}. Without amounts, it shows only the shape of the month and how it compares.") },
+            confirmButton = { TextButton(onClick = { go(true) }) { Text("With amounts") } },
+            dismissButton = { TextButton(onClick = { go(false) }) { Text("Without amounts") } },
+        )
     }
 }
 
@@ -206,7 +238,7 @@ fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<
  * slide away, and dots show where you are.
  */
 @Composable
-fun RecapPager(week: Recap, month: Recap, monthOf: YearMonth, today: LocalDate, names: Map<Long, CategoryUi>, modifier: Modifier = Modifier) {
+fun RecapPager(week: Recap, month: Recap, monthOf: YearMonth, today: LocalDate, names: Map<Long, CategoryUi>, modifier: Modifier = Modifier, canShare: Boolean = false) {
     val pager = rememberPagerState { 2 }
     Column(modifier) {
         HorizontalPager(
@@ -222,7 +254,7 @@ fun RecapPager(week: Recap, month: Recap, monthOf: YearMonth, today: LocalDate, 
                 scaleY = s
                 alpha = lerp(1f, 0.55f, off)
             }
-            if (page == 0) WeekRecapCard(week, today, names, m) else MonthRecapCard(month, monthOf, today, names, m)
+            if (page == 0) WeekRecapCard(week, today, names, m) else MonthRecapCard(month, monthOf, today, names, m, canShare)
         }
         Spacer(Modifier.height(Space.md))
         Row(Modifier.align(Alignment.CenterHorizontally).semantics { contentDescription = "Recap ${pager.currentPage + 1} of 2" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

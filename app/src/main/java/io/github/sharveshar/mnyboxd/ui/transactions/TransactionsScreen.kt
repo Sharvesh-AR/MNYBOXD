@@ -86,7 +86,7 @@ import io.github.sharveshar.mnyboxd.ui.theme.AmountStyle
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 
-private enum class FilterPopup { NONE, TYPE, CATEGORY, ACCOUNT, DATE }
+private enum class FilterPopup { NONE, TYPE, CATEGORY, ACCOUNT, DATE, AMOUNT, TRIP }
 
 @Composable
 fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: PaddingValues, onOpen: (Long) -> Unit) {
@@ -98,6 +98,8 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
     val categoryAnchor = rememberOriginAnchor()
     val accountAnchor = rememberOriginAnchor()
     val dateAnchor = rememberOriginAnchor()
+    val amountAnchor = rememberOriginAnchor()
+    val tripAnchor = rememberOriginAnchor()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
@@ -141,6 +143,14 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
                 item {
                     SelectChip(state.datePreset != DatePreset.ALL, state.datePreset.takeIf { it != DatePreset.ALL }?.label ?: "Date", { popup = FilterPopup.DATE }, Modifier.originAnchor(dateAnchor))
                 }
+                item {
+                    SelectChip(state.amountLabel != null, state.amountLabel ?: "Amount", { popup = FilterPopup.AMOUNT }, Modifier.originAnchor(amountAnchor))
+                }
+                if (state.trips.isNotEmpty() || state.tripId != null) {
+                    item {
+                        SelectChip(state.tripId != null, state.trips.firstOrNull { it.id == state.tripId }?.name ?: "Trip", { popup = FilterPopup.TRIP }, Modifier.originAnchor(tripAnchor))
+                    }
+                }
                 if (state.hasFilters) {
                     item { SelectChip(false, "Clear", viewModel::clearFilters, icon = Icons.Rounded.FilterAltOff) }
                 }
@@ -180,6 +190,41 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
     OptionPopup(popup == FilterPopup.DATE, dateAnchor, "Date", { popup = FilterPopup.NONE },
         DatePreset.entries.map { it.label to (state.datePreset == it) },
     ) { i -> viewModel.setPreset(DatePreset.entries[i]) }
+    OptionPopup(popup == FilterPopup.TRIP, tripAnchor, "Trip", { popup = FilterPopup.NONE },
+        listOf("All transactions" to (state.tripId == null)) + state.trips.map { it.name to (state.tripId == it.id) },
+    ) { i -> viewModel.setTrip(if (i == 0) null else state.trips[i - 1].id) }
+    AmountRangePopup(popup == FilterPopup.AMOUNT, amountAnchor, state.minPaise, state.maxPaise, { popup = FilterPopup.NONE }) { lo, hi ->
+        viewModel.setAmountRange(lo, hi)
+        popup = FilterPopup.NONE
+    }
+}
+
+/** From and up to, in rupees; either may be left empty. */
+@Composable
+private fun AmountRangePopup(visible: Boolean, anchor: io.github.sharveshar.mnyboxd.ui.components.OriginAnchor, min: Long?, max: Long?, onDismiss: () -> Unit, onApply: (Long?, Long?) -> Unit) {
+    OriginPopup(visible = visible, anchor = anchor, onDismissRequest = onDismiss) {
+        var lo by rememberSaveable(min) { mutableStateOf(min?.let { io.github.sharveshar.mnyboxd.core.money.AmountInput.fromPaise(it).text }.orEmpty()) }
+        var hi by rememberSaveable(max) { mutableStateOf(max?.let { io.github.sharveshar.mnyboxd.core.money.AmountInput.fromPaise(it).text }.orEmpty()) }
+        fun clean(t: String) = t.filter { it.isDigit() || it == '.' }.take(12)
+        val loP = Money.parseRupees(lo)
+        val hiP = Money.parseRupees(hi)
+        val bad = (lo.isNotBlank() && loP == null) || (hi.isNotBlank() && hiP == null)
+        androidx.compose.foundation.layout.Column(Modifier.padding(Space.xl)) {
+            Text("Amount", style = MaterialTheme.typography.titleLarge)
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = Space.md))
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                OutlinedTextField(lo, { lo = clean(it) }, label = { Text("From") }, prefix = { Text("₹") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                OutlinedTextField(hi, { hi = clean(it) }, label = { Text("Up to") }, prefix = { Text("₹") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            }
+            if (bad) Text("Type an amount like 500 or 1250.50", color = Mnyboxd.colors.negative, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.xs))
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { onApply(null, null) }) { Text("Any amount") }
+                TextButton(onClick = { onApply(loP, hiP) }, enabled = !bad) { Text("Apply") }
+            }
+        }
+    }
 }
 
 /** Grouped transaction rows with sticky day headers. Shared by history and account detail. */

@@ -159,13 +159,21 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
 
+    /** Bills, renewals and repeating transactions in the month shown, for the calendar. */
+    val events: StateFlow<Map<LocalDate, List<CalendarEvent>>> = combine(
+        monthFlow, repos.recurring.observeAll(), repos.subscriptions.observeAll(), repos.accounts.observeWithBalances(),
+    ) { m, rules, subs, accounts ->
+        CalendarMath.events(YearMonth.parse(m), rules, subs.map { it.subscription }, accounts.map { it.account })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     fun previousMonth() { handle["month"] = YearMonth.parse(monthFlow.value).minusMonths(1).toString() }
     fun nextMonth() { handle["month"] = YearMonth.parse(monthFlow.value).plusMonths(1).toString() }
 }
 
 @Composable
-fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues) {
+fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val events by viewModel.events.collectAsStateWithLifecycle()
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
@@ -178,12 +186,17 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues) 
         val monthRecap = state.monthRecap
         if (week != null && monthRecap != null) {
             item(key = "recap") {
-                RecapPager(week, monthRecap, state.month, state.today, state.names, Modifier.staggered(stagger, 0).padding(top = Space.md, bottom = Space.sm))
+                RecapPager(week, monthRecap, state.month, state.today, state.names, Modifier.staggered(stagger, 0).padding(top = Space.md, bottom = Space.sm), canShare = canShare)
             }
         }
         if (!state.loading && !state.hasData) {
             item(key = "empty") {
                 EmptyState(Icons.Rounded.Insights, "No activity in ${state.month.format(Formats.month)}", "Insights are built from what you record. Add expenses and income to see trends here.")
+            }
+        }
+        if (showCalendar && !state.loading && state.daily.isNotEmpty()) {
+            item(key = "calendar") {
+                SpendingCalendarCard(state.month, state.daily, state.today, events, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm))
             }
         }
         if (state.hasData) {

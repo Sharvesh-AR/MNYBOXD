@@ -470,6 +470,13 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onSafeToSpend = { nav.navigate(SafeToSpendRoute) { launchSingleTop = true } },
                                     cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
                                     onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
+                                    dueCard = if (cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.REPEATING)) {
+                                        { m ->
+                                            val repeating = mnyboxdViewModel { c, _ -> io.github.sharveshar.mnyboxd.ui.repeating.RepeatingViewModel(c.repositories) }
+                                            val waiting by repeating.waiting.collectAsStateWithLifecycle()
+                                            io.github.sharveshar.mnyboxd.ui.repeating.RepeatingDueCard(waiting, onAdd = { repeating.add(it) }, onSkip = { repeating.skip(it) }, modifier = m)
+                                        }
+                                    } else null,
                                 )
                             }
                         }
@@ -533,7 +540,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         }
                         composable<InsightsRoute> {
                             ProvideNavAnimatedScope(this) {
-                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd)
+                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd, showCalendar = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.CALENDAR), canShare = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECAP))
                             }
                         }
                         quickAddDestinations(nav)

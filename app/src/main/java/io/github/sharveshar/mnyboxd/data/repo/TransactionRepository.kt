@@ -53,6 +53,10 @@ data class TransactionFilter(
     val fromMillis: Long = 0,
     val toMillis: Long = Long.MAX_VALUE,
     val query: String = "",
+    val tripId: Long? = null,
+    /** Amount range, in paise, both ends included. */
+    val minPaise: Long? = null,
+    val maxPaise: Long? = null,
 )
 
 class TransactionRepository(
@@ -86,6 +90,9 @@ class TransactionRepository(
             query = if (q.isEmpty()) null else likePattern(q),
             amountPaise = if (q.isEmpty()) null else Money.parseRupees(q),
             limit = limit,
+            tripId = filter.tripId,
+            minPaise = filter.minPaise,
+            maxPaise = filter.maxPaise,
         )
     }
 

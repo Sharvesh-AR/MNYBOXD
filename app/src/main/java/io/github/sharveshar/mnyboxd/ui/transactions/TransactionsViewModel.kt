@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import io.github.sharveshar.mnyboxd.core.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -50,8 +51,19 @@ data class TransactionsUiState(
     val categories: List<CategoryUi> = emptyList(),
     val totalCount: Int = 0,
     val truncated: Boolean = false,
+    val tripId: Long? = null,
+    val minPaise: Long? = null,
+    val maxPaise: Long? = null,
+    /** Trips to filter by (only when there are any). */
+    val trips: List<io.github.sharveshar.mnyboxd.data.db.TripEntity> = emptyList(),
 ) {
-    val hasFilters get() = query.isNotBlank() || type != null || accountId != null || categoryId != null || datePreset != DatePreset.ALL
+    val hasFilters get() = query.isNotBlank() || type != null || accountId != null || categoryId != null || datePreset != DatePreset.ALL || tripId != null || minPaise != null || maxPaise != null
+    val amountLabel: String? get() = when {
+        minPaise != null && maxPaise != null -> "${Money.formatCompact(minPaise)}–${Money.formatCompact(maxPaise)}"
+        minPaise != null -> "Over ${Money.formatCompact(minPaise)}"
+        maxPaise != null -> "Under ${Money.formatCompact(maxPaise)}"
+        else -> null
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -67,26 +79,31 @@ class TransactionsViewModel(
     private val accountFlow = handle.getStateFlow<Long?>(KEY_ACCOUNT, fixedAccountId)
     private val categoryFlow = handle.getStateFlow<Long?>(KEY_CATEGORY, null)
     private val presetFlow = handle.getStateFlow(KEY_PRESET, DatePreset.ALL.name)
+    private val tripFlow = handle.getStateFlow<Long?>(KEY_TRIP, null)
+    private val minFlow = handle.getStateFlow<Long?>(KEY_MIN, null)
+    private val maxFlow = handle.getStateFlow<Long?>(KEY_MAX, null)
 
-    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val today: LocalDate)
+    private data class Extra(val tripId: Long?, val min: Long?, val max: Long?)
+    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val today: LocalDate, val extra: Extra = Extra(null, null, null))
 
     private val criteria = combine(
         // Typed text is debounced; an empty query (first load, cleared search) applies immediately.
         queryFlow.debounce { if (it.isEmpty()) 0L else 180L }.distinctUntilChanged(),
         typeFlow, accountFlow, categoryFlow,
-        combine(presetFlow, Today.date) { p, t -> p to t },
-    ) { q, t, a, c, (p, today) ->
-        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, runCatching { DatePreset.valueOf(p) }.getOrDefault(DatePreset.ALL), today)
+        combine(presetFlow, Today.date, combine(tripFlow, minFlow, maxFlow, ::Extra)) { p, t, e -> Triple(p, t, e) },
+    ) { q, t, a, c, (p, today, extra) ->
+        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, runCatching { DatePreset.valueOf(p) }.getOrDefault(DatePreset.ALL), today, extra)
     }
 
     val state: StateFlow<TransactionsUiState> = criteria.flatMapLatest { cr ->
         val (from, to) = range(cr.preset, cr.today)
         combine(
-            repos.transactions.observeFiltered(TransactionFilter(cr.type, cr.accountId, cr.categoryId, from, to, cr.query), LIMIT),
+            repos.transactions.observeFiltered(TransactionFilter(cr.type, cr.accountId, cr.categoryId, from, to, cr.query, cr.extra.tripId, cr.extra.min, cr.extra.max), LIMIT),
             repos.accounts.observeWithBalances().map(AccountUi::from),
             repos.categories.observeAll(),
             queryFlow,
-        ) { rows, accounts, cats, liveQuery ->
+            repos.trips.observeAll(),
+        ) { rows, accounts, cats, liveQuery, trips ->
             TransactionsUiState(
                 loading = false,
                 groups = group(rows, cr.today),
@@ -99,6 +116,10 @@ class TransactionsViewModel(
                 categories = cats.map(CategoryUi::from),
                 totalCount = rows.size,
                 truncated = rows.size >= LIMIT,
+                tripId = cr.extra.tripId,
+                minPaise = cr.extra.min,
+                maxPaise = cr.extra.max,
+                trips = trips.map { it.trip },
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsUiState())
@@ -111,8 +132,15 @@ class TransactionsViewModel(
     fun setAccount(id: Long?) { if (fixedAccountId == null) handle[KEY_ACCOUNT] = id }
     fun setCategory(id: Long?) { handle[KEY_CATEGORY] = id }
     fun setPreset(p: DatePreset) { handle[KEY_PRESET] = p.name }
+    fun setTrip(id: Long?) { handle[KEY_TRIP] = id }
+    /** Amount range; ends swap if given the wrong way round. */
+    fun setAmountRange(min: Long?, max: Long?) {
+        val (lo, hi) = if (min != null && max != null && min > max) max to min else min to max
+        handle[KEY_MIN] = lo
+        handle[KEY_MAX] = hi
+    }
     fun clearFilters() {
-        setQuery(""); setType(null); setAccount(null); setCategory(null); setPreset(DatePreset.ALL)
+        setQuery(""); setType(null); setAccount(null); setCategory(null); setPreset(DatePreset.ALL); setTrip(null); setAmountRange(null, null)
     }
 
     private fun range(p: DatePreset, today: LocalDate): Pair<Long, Long> {
@@ -150,5 +178,8 @@ class TransactionsViewModel(
         const val KEY_ACCOUNT = "account"
         const val KEY_CATEGORY = "category"
         const val KEY_PRESET = "preset"
+        const val KEY_TRIP = "tx_trip"
+        const val KEY_MIN = "tx_min"
+        const val KEY_MAX = "tx_max"
     }
 }
