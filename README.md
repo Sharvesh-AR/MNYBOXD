@@ -57,6 +57,10 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 ### Add it in seconds
 
 * **Quick Add:** a sheet with a big keypad, your most used categories, and the account you used last already picked. Expense, income or transfer.
+* **Calculator built in:** type `1200 + 45 × 2` on the keypad and it saves the result. The sum stays above it so you can check it.
+* **Split with friends:** equally or by amount, paid by you or a friend. Only your share counts as spending; the rest shows in Lent & borrowed until it's paid back.
+* **Receipt photos:** take one or pick it from the gallery. It's kept only on your phone, made smaller, and without the location the camera saved.
+* **Import from CSV:** bring in a bank statement or another app's export. Columns are guessed for you, you see a preview first, and importing the same file twice adds nothing twice.
 * **Voice:** say *"Spent 500 on petrol using PhonePe from SBI"* and it fills in the amount, category, app and account. You always check it before it's saved.
 * **Bills:** every expense, income or refund prints a bill with exactly what you entered, then files itself in Activity. Tap **Add more** to go again without waiting. Every transaction keeps its bill, and you can switch printing off.
 * **From anywhere:** a Quick Settings tile, home-screen widgets, app-icon shortcuts, and an optional *Add expense* icon for back tap or side-key gestures. Quick Add opens over the app you're in and puts you right back.
@@ -68,10 +72,14 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Safe to spend:** how much you can spend each day for the rest of your budget, with every step of the sum shown.
 * **Budgets:** overall and per category, each per **day, week or month**. Warnings at 80% and 100%, a different amount for a special month, and months ahead planned early.
 * **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts.
-* **Activity:** search notes, categories, accounts and amounts; filter by type, category, account or date; swipe to delete, with Undo.
+* **Spending calendar:** each day coloured by what you spent, with dots for bills, renewals and repeating transactions coming up.
+* **Monthly recap:** a notification on the 1st with last month at a glance, and a picture to share, with or without the amounts.
+* **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, date, amount range or trip; swipe to delete, with Undo.
 
 ### Plan ahead
 
+* **Repeating transactions:** salary, rent, a SIP. Daily, weekly, monthly or yearly, added on the day by itself or after you say yes. Missed days are caught up, and nothing is added twice.
+* **Trips (optional):** group a holiday's spending, set a budget, and pay in the local currency at the rate you type. Totals in rupees and in that currency.
 * **Savings goals:** save for a phone, a trip or a rainy day, with a target date and how much to put aside each month.
 * **Subscriptions:** Netflix, phone plans and other bills: what's due in the next 30 days and what they cost you a month and a year. Reminders if you want them, and a payment history.
 * **Lent & borrowed:** who owes you and whom you owe, with part repayments and due dates. It never counts as spending or income.
@@ -97,6 +105,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Your own dock:** touch and hold a tab to move it.
 * **A pleasure to use:** your balance rolls to its new value like a mechanical counter, and screens grow out of what you tap.
 * **Easy to start:** a five-step tour the first time, and you can skip it.
+* **Only what you use:** *Settings → Features* switches each optional feature on or off.
 * **Comfortable for everyone:** screen reader labels, large touch targets, gentle haptics, and it respects Android's *Remove animations* setting.
 
 ## Private by design
@@ -106,7 +115,8 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 | **Stays on your phone** | Everything is in an encrypted database (SQLCipher, with its key protected by Android Keystore). |
 | **Works offline** | It goes online for one thing: its own updates on GitHub, when you open it (at most every 15 minutes) and every few hours in the background, so it can notify you of a new version. Nothing about you or your money is sent, and you can switch the check off. |
 | **Asks for nothing** | No sign-up, no bank login, no SMS access. It never wants PINs, OTPs or card numbers. |
-| **Yours to take** | Password-protected backups you save wherever you like, and CSV export for spreadsheets. |
+| **Yours to take** | Password-protected backups you save wherever you like (receipt photos included), and CSV export and import. |
+| **Locked if you want** | *App lock*: a PIN, with fingerprint or face if your phone has it, when you open MNYBOXD or come back to it. |
 | **Yours to hide or erase** | *Hide app contents* blocks screenshots and blurs recent apps. *Reset MNYBOXD* deletes everything after two confirmations. |
 
 Voice entry uses your phone's own speech service, which may work online on some phones. The app tells you before you first use it.

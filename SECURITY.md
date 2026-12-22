@@ -41,12 +41,16 @@ update.
 
 Accounts (name, optional institution, type, opening balance, optional credit limit, colour),
 categories, budgets and transactions (amount, date, category, account, payment method/app,
-optional note). Money is stored as integer **paise** (`Long`), never floating point.
+optional note, and since 2.15 an optional trip and amount in another currency), savings goals,
+subscriptions, money lent and borrowed (with the friends' shares of a split bill), repeating
+transactions, trips with the exchange rates the user typed, and receipt photos (see below).
+Money is stored as integer **paise** (`Long`), never floating point.
 
 ### What is never stored or requested
 
 Passwords, UPI PINs, OTPs, CVVs, card numbers (full or partial), bank logins, or any identity
-information. The account form explicitly tells users not to enter such data.
+information. The account form explicitly tells users not to enter such data. MNYBOXD's own app-lock
+PIN is kept only as a salted hash (see *App lock*).
 
 ### Database encryption details
 
@@ -101,11 +105,43 @@ added by AndroidX Core to protect its own runtime receivers; it grants nothing t
 | `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` when Home is opened (at most every 15 minutes) and every ~6 hours in the background for the update notification (2.14.1+; once a day while open before; can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
 | `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
 
-| `POST_NOTIFICATIONS` | Expense Check-in (2.10+). | At most one local notification a day, about 7 PM, only on a day with no expense recorded. Android 13+ asks once; Settings never prompts again after a refusal. |
-| `RECEIVE_BOOT_COMPLETED` | Expense Check-in. | Sets its one inexact 7 PM alarm again after the phone restarts. No exact-alarm permission. |
+| `POST_NOTIFICATIONS` | Expense Check-in (2.10+); repeating transactions and the monthly recap (2.15+). | Expense Check-in: at most one notification a day, about 7 PM, only on a day with no expense recorded. Repeating transactions: what was added that morning, or what waits for a yes. Monthly recap: once, early in the month. Android 13+ asks once; Settings never prompts again after a refusal. |
+| `RECEIVE_BOOT_COMPLETED` | Expense Check-in; the morning run (2.15+). | Sets the inexact 7 PM and 7 AM alarms again after the phone restarts. No exact-alarm permission. |
+| `USE_BIOMETRIC` | App lock (2.15+). | Lets the user unlock with fingerprint or face through Android's own `BiometricPrompt`, if they switch it on. MNYBOXD never sees biometric data. A normal permission: no prompt. |
 
-MNYBOXD does **not** request location, contacts, SMS, phone, storage, overlay, exact-alarm or
-device-admin permissions.
+MNYBOXD does **not** request location, contacts, SMS, phone, camera, storage, overlay, exact-alarm or
+device-admin permissions. A receipt photo is taken by the phone's camera app (`ACTION_IMAGE_CAPTURE`,
+which needs no permission) or picked with Android's photo picker, which hands over only the photos chosen.
+
+### App lock (2.15+)
+
+* Optional, off by default. The PIN (4–8 digits, easy ones refused) is never stored: only a salted
+  PBKDF2-HMAC-SHA256 hash (120,000 rounds, 16-byte random salt), compared in constant time, in
+  DataStore. After 5 wrong PINs MNYBOXD waits 30 seconds, doubling up to 15 minutes, and the wait
+  survives restarts.
+* Fingerprint or face (`BIOMETRIC_WEAK`, Android 10+) through the system `BiometricPrompt`.
+  *Forgot PIN?* asks for the phone's own screen lock (`KeyguardManager`) and then lets the user set
+  a new PIN; it never resets data.
+* While locked, MNYBOXD's content is not drawn and is hidden from accessibility services; Quick Add
+  (tile, widgets, shortcuts) is locked too. The lock applies again after the chosen time away
+  (straight away, 30 seconds, 1 or 5 minutes), and always after 10 minutes in the camera,
+  photo picker or file picker that MNYBOXD opened itself.
+* The lock is a privacy screen, not encryption: the data is already encrypted at rest (see below).
+
+### Receipt photos (2.15+)
+
+Kept in MNYBOXD's private files (`files/receipts`), unreadable to other apps, and never in
+Android's backups. Each is shrunk to at most 1600 px and re-encoded as JPEG, which drops EXIF
+metadata such as GPS location and camera details. Photos are included in the encrypted backup
+(newest first, up to 30 MB), deleted with their transaction (tidied when MNYBOXD opens) and by
+*Reset MNYBOXD*. A photo the camera app takes is written to `cache/camera` through the
+`FileProvider` and deleted once copied.
+
+### CSV import (2.15+)
+
+The file is read only after the user picks it (Storage Access Framework), up to 5 MB, entirely on
+the phone. Nothing is added until the user taps *Import*; every row is checked by the same rules as
+a typed transaction.
 
 ### In-app updates
 
@@ -160,7 +196,8 @@ the update. An alias adds no entry point of its own: it opens the activity it na
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
 | Room `MultiInstanceInvalidationService`, AndroidX Startup provider | No | Not exported. |
 | `ExpenseCheckInReceiver` | No | Expense Check-in's alarm and No Spending button (MNYBOXD's own immutable PendingIntents), and the restart, app-update and time-zone broadcasts after which the alarm is set again. |
-| `FileProvider` (`<package>.updates`) | No | Shares only a downloaded update in `cache/updates` with Android's installer, through a one-off read grant. |
+| `DailyWorkReceiver` (2.15+) | No | The 7 AM morning run (repeating transactions, monthly recap) from MNYBOXD's own immutable PendingIntent, and the restart, app-update and time broadcasts after which the alarm is set again. |
+| `FileProvider` (`<package>.updates`) | No | Grants one-off access to three cache folders only: a downloaded update (`cache/updates`) for Android's installer, an empty file in `cache/camera` for the camera app to write a receipt photo into, and the recap picture the user chose to share (`cache/shared`). |
 
 ## Voice input and privacy
 

@@ -93,6 +93,12 @@ class AppLockTest {
         repeat(5) { assertFalse(lock.unlock("0000")) }
         assertEquals(now + 30_000, lock.waitUntil.value)
         assertFalse(lock.unlock("2580"))
+        // Closing MNYBOXD and opening it again doesn't start over.
+        val reopened = AppLockController(prefs, scope) { now }
+        waitFor(AppLockController.State.LOCKED, reopened)
+        assertEquals(5, reopened.failures.value)
+        assertEquals(now + 30_000, reopened.waitUntil.value)
+        assertFalse(reopened.unlock("2580"))
         now += 30_000
         assertTrue(lock.unlock("2580"))
         assertEquals(0, lock.failures.value)

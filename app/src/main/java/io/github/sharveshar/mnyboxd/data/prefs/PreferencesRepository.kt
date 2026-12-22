@@ -97,6 +97,9 @@ data class UserPreferences(
     val appLockBiometric: Boolean = true,
     /** Lock again once MNYBOXD has been in the background this many seconds (0 = straight away). */
     val appLockAfterSeconds: Int = 0,
+    /** Wrong PINs in a row, and until when PIN entry is paused: kept so closing MNYBOXD doesn't reset them. */
+    val appLockFailures: Int = 0,
+    val appLockWaitUntil: Long = 0,
     /** The month ("2026-11") the last monthly recap notification was about. */
     val recapNotifiedMonth: String? = null,
     /** The rupee rate last typed for each currency ("USD" → "83.25"). */
@@ -158,6 +161,8 @@ class PreferencesRepository(private val context: Context) {
         val appLockPin = stringPreferencesKey("app_lock_pin")
         val appLockBiometric = booleanPreferencesKey("app_lock_biometric")
         val appLockAfter = intPreferencesKey("app_lock_after_seconds")
+        val appLockFailures = intPreferencesKey("app_lock_failures")
+        val appLockWaitUntil = longPreferencesKey("app_lock_wait_until")
         val recapNotifiedMonth = stringPreferencesKey("recap_notified_month")
         val currencyRates = stringPreferencesKey("currency_rates")
     }
@@ -212,6 +217,8 @@ class PreferencesRepository(private val context: Context) {
                 appLockPin = p[Keys.appLockPin],
                 appLockBiometric = p[Keys.appLockBiometric] ?: true,
                 appLockAfterSeconds = p[Keys.appLockAfter]?.takeIf { it >= 0 } ?: 0,
+                appLockFailures = p[Keys.appLockFailures]?.coerceAtLeast(0) ?: 0,
+                appLockWaitUntil = p[Keys.appLockWaitUntil] ?: 0,
                 recapNotifiedMonth = p[Keys.recapNotifiedMonth],
                 currencyRates = io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRates(p[Keys.currencyRates]),
             )
@@ -270,8 +277,17 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCardsOnHome(on: Boolean) = context.dataStore.edit { it[Keys.cardsOnHome] = on }
     suspend fun setFeature(feature: Feature, on: Boolean) = context.dataStore.edit { it[Keys.features.getValue(feature)] = on }
     /** [pinHash] from AppLock.hash; null switches the lock off. */
-    suspend fun setAppLockPin(pinHash: String?) = context.dataStore.edit { if (pinHash != null) it[Keys.appLockPin] = pinHash else it.remove(Keys.appLockPin) }
+    /** A new PIN (or none) starts with no wrong attempts. */
+    suspend fun setAppLockPin(pinHash: String?) = context.dataStore.edit {
+        if (pinHash != null) it[Keys.appLockPin] = pinHash else it.remove(Keys.appLockPin)
+        it.remove(Keys.appLockFailures)
+        it.remove(Keys.appLockWaitUntil)
+    }
     suspend fun setAppLockBiometric(on: Boolean) = context.dataStore.edit { it[Keys.appLockBiometric] = on }
+    suspend fun setAppLockAttempts(failures: Int, waitUntil: Long) = context.dataStore.edit {
+        it[Keys.appLockFailures] = failures
+        it[Keys.appLockWaitUntil] = waitUntil
+    }
     suspend fun setAppLockAfter(seconds: Int) = context.dataStore.edit { it[Keys.appLockAfter] = seconds.coerceAtLeast(0) }
     suspend fun rememberRate(code: String, rate: String) = context.dataStore.edit {
         val all = io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRates(it[Keys.currencyRates]) + (code to rate.trim())

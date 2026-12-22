@@ -107,6 +107,9 @@ class AppLockController(
     init {
         scope.launch {
             val p = prefs.preferences.first()
+            _failures.value = p.appLockFailures
+            // A clock turned back can't make the wait longer than the longest one.
+            _waitUntil.value = p.appLockWaitUntil.coerceAtMost(clock() + AppLock.waitAfter(Int.MAX_VALUE))
             if (_state.value == State.CHECKING) _state.value = if (p.appLockOn) State.LOCKED else State.OPEN
             // A PIN switched off elsewhere (Settings, Reset) opens the app.
             prefs.preferences.collect { if (!it.appLockOn) _state.value = State.OPEN }
@@ -128,15 +131,18 @@ class AppLockController(
             _failures.value = n
             val wait = AppLock.waitAfter(n)
             if (wait > 0 && n % 5 == 0) _waitUntil.value = clock() + wait
+            runCatching { prefs.setAppLockAttempts(n, _waitUntil.value) }
         }
         return ok
     }
 
     /** Fingerprint, face, or the phone's own screen lock confirmed it's the owner. */
     fun open() {
+        val hadFailures = _failures.value != 0 || _waitUntil.value != 0L
         _failures.value = 0
         _waitUntil.value = 0
         _state.value = State.OPEN
+        if (hadFailures) scope.launch { runCatching { prefs.setAppLockAttempts(0, 0) } }
     }
 
     /** Locks now (Settings → App lock → Lock now, or right after the PIN is set, to show it works). */
