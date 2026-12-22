@@ -78,7 +78,11 @@ fun UpdatePopup(visible: Boolean, anchor: OriginAnchor?, onClose: () -> Unit) {
     var shown by remember { mutableStateOf(live) }
     if (visible) shown = live
     DisposableEffect(visible) {
-        if (visible) updater.popupOpen = true
+        if (visible) {
+            updater.popupOpen = true
+            // The pop-up says it all: the "Update MNYBOXD" notification can go.
+            io.github.sharveshar.mnyboxd.update.UpdateNotifier.cancel(context)
+        }
         onDispose { if (visible) updater.popupOpen = false }
     }
 

@@ -48,6 +48,8 @@ sealed interface LaunchRequest {
     data class Open(val tab: AppTab) : LaunchRequest
     data class OpenAccount(val id: Long) : LaunchRequest
     data class OpenSubscription(val id: Long) : LaunchRequest
+    /** The "Update MNYBOXD" notification: Home, with the update pop-up open. */
+    data object ShowUpdate : LaunchRequest
 }
 
 class MainActivity : ComponentActivity() {
@@ -110,6 +112,7 @@ class MainActivity : ComponentActivity() {
             ACTION_QUICK_ADD -> LaunchRequest.QuickAdd
             ACTION_VOICE_ADD -> LaunchRequest.Voice
             ACTION_OPEN_HOME -> LaunchRequest.Open(AppTab.HOME)
+            ACTION_SHOW_UPDATE -> LaunchRequest.ShowUpdate
             ACTION_OPEN_BUDGETS -> LaunchRequest.Open(AppTab.BUDGETS)
             ACTION_OPEN_ACCOUNTS -> LaunchRequest.Open(AppTab.ACCOUNTS)
             ACTION_OPEN_INSIGHTS -> LaunchRequest.Open(AppTab.INSIGHTS)
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
         /** Quick Add with Income selected (the Add income widget). */
         const val ACTION_ADD_INCOME = "${StableNames.PACKAGE_ID}.action.ADD_INCOME"
         const val ACTION_OPEN_HOME = "${StableNames.PACKAGE_ID}.action.OPEN_HOME"
+        const val ACTION_SHOW_UPDATE = "${StableNames.PACKAGE_ID}.action.SHOW_UPDATE"
         const val ACTION_OPEN_BUDGETS = "${StableNames.PACKAGE_ID}.action.OPEN_BUDGETS"
         const val ACTION_OPEN_ACCOUNTS = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNTS"
         const val ACTION_OPEN_INSIGHTS = "${StableNames.PACKAGE_ID}.action.OPEN_INSIGHTS"

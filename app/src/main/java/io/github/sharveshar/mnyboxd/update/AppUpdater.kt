@@ -63,8 +63,8 @@ data class UpdateState(
 
 /**
  * MNYBOXD's in-app updater. It looks for a new version when the user asks (Settings → Check for
- * updates, or the update arrow on Home) and, unless that's switched off, once a day while Home is
- * open ([findOffer]); never in the background. It reads the latest release of MNYBOXD on GitHub
+ * updates, or the update arrow on Home) and, unless that's switched off, each time Home is shown
+ * (at most every [AutoUpdate.CHECK_EVERY_MINUTES] minutes, [findOffer]), plus every few hours in the background for [UpdateNotifier] ([backgroundCheck]). It reads the latest release of MNYBOXD on GitHub
  * and, only when the user says so, downloads `MNYBOXD.apk` into the app's cache and hands it to
  * Android's own installer. Nothing about the user is sent; the requests carry no identifiers.
  *
@@ -132,11 +132,15 @@ class AppUpdater(
     }
 
     /**
-     * The release Home should show by itself right now, or null. Looks on GitHub at most once a day
+     * The release Home should show by itself right now, or null. Looks on GitHub at most every 15 minutes
      * (see [AutoUpdate]) without touching what the pop-up shows until something is found; being
      * offline is silent and tried again later. Leaving Home stops the wait, not the check.
      */
-    suspend fun findOffer(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Release? {
+    suspend fun findOffer(
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Long = System.currentTimeMillis(),
+    ): Release? {
         if (!automatic || popupOpen) return null
         val prefs = preferences.preferences.first()
         if (!prefs.autoUpdateCheck) return null
@@ -144,7 +148,7 @@ class AppUpdater(
 
         // A known update that's due again needs its notes, which aren't kept between launches.
         val needsNotes = _state.value.release == null && prefs.updateAvailable?.let(::due) == true
-        if (quietJob?.isActive == true || needsNotes || AutoUpdate.isCheckDue(today, zone, prefs.updateCheckedAt)) {
+        if (quietJob?.isActive == true || needsNotes || AutoUpdate.isCheckDue(now, prefs.updateCheckedAt)) {
             startQuietCheck()
             withTimeoutOrNull(QUIET_WAIT_MS) { quietJob?.join() }
         }
@@ -175,6 +179,21 @@ class AppUpdater(
                 _state.update { if (it.release == release) it.copy(image = late) else it }
             }
         }
+    }
+
+    /**
+     * The background check behind the update notification: asks GitHub once (no picture),
+     * records what it found for Home's arrow, and returns a newer release, or null when there's
+     * none, the check is off, or GitHub can't be reached. Never throws.
+     */
+    suspend fun backgroundCheck(): Release? {
+        if (!automatic) return null
+        if (!preferences.preferences.first().autoUpdateCheck) return null
+        val release = runCatching { withContext(Dispatchers.IO) { fetchLatest() } }.getOrElse { return null }
+            ?.takeIf { Releases.isNewer(it.version, installedVersion) }
+        preferences.setUpdateAvailable(release?.version)
+        if (release != null) _state.update { if (!popupOpen && canReplace(it) && it.release?.version != release.version) UpdateState(UpdateState.Step.Available, release) else it }
+        return release
     }
 
     /** A quiet check never interrupts a check the user started, a download or a finished one. */

@@ -20,6 +20,7 @@ import io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository
 import io.github.sharveshar.mnyboxd.data.repo.TransactionRepository
 import io.github.sharveshar.mnyboxd.shortcut.ShortcutSettings
 import io.github.sharveshar.mnyboxd.update.AppUpdater
+import io.github.sharveshar.mnyboxd.update.UpdateNotifier
 import io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn
 import io.github.sharveshar.mnyboxd.reminders.CardReminders
 import io.github.sharveshar.mnyboxd.reminders.SubscriptionReminders
@@ -32,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Repositories bound to one open database instance. */
@@ -54,7 +57,7 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
     val databaseManager = DatabaseManager(context.applicationContext)
     val preferences = PreferencesRepository(context.applicationContext)
 
-    /** Looks for new versions of MNYBOXD: once a day on Home (can be switched off) and when the user asks. */
+    /** Looks for new versions of MNYBOXD: when Home opens and every few hours for the notification (can be switched off), and when the user asks. */
     val updater by lazy { testUpdater ?: AppUpdater(appContext, appScope, preferences) }
 
     @Volatile private var cached: Pair<MnyboxdDatabase, Repositories>? = null
@@ -88,6 +91,17 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
         appScope.launch { databaseManager.open() }
         // An update downloaded in an earlier run has been installed or abandoned by now.
         appScope.launch(Dispatchers.IO) { runCatching { updater.clearDownloads() } }
+        // The "Update MNYBOXD" notification: the background check follows the setting, and a
+        // notification for a version now installed goes.
+        appScope.launch {
+            runCatching {
+                preferences.preferences.map { it.autoUpdateCheck to it.updateNotifiedVersion }.distinctUntilChanged().collect { (on, notified) ->
+                    UpdateNotifier.schedule(appContext, on)
+                    UpdateNotifier.clearIfInstalled(appContext, notified)
+                    if (!on) UpdateNotifier.cancel(appContext)
+                }
+            }
+        }
         // Expense Check-in: (re)sets the one 7 PM alarm; does nothing if it's switched off.
         appScope.launch { runCatching { ExpenseCheckIn.schedule(appContext) } }
         // Subscription reminders follow every change to subscriptions (added, edited, paid, paused,

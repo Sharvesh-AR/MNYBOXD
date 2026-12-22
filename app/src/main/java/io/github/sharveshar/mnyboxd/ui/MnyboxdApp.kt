@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -195,6 +196,7 @@ import io.github.sharveshar.mnyboxd.ui.navigation.CardSettingsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CardsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import io.github.sharveshar.mnyboxd.appContainer
+import io.github.sharveshar.mnyboxd.update.UpdateNotifier
 import io.github.sharveshar.mnyboxd.ui.cards.CardSettingsScreen
 import io.github.sharveshar.mnyboxd.ui.cards.CardSettingsViewModel
 import io.github.sharveshar.mnyboxd.ui.cards.CardsScreen
@@ -362,6 +364,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     val messages = remember { AppMessages(snackbar, shellScope) }
     val printer = remember { BillPrinter() }
     val container = LocalAppContainer.current ?: context.appContainer
+    var showUpdate by remember { mutableStateOf(false) }
     val cardsPrefs by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = io.github.sharveshar.mnyboxd.data.prefs.UserPreferences())
 
     fun openQuickAdd(route: EntryRoute) {
@@ -381,6 +384,12 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                 is LaunchRequest.OpenAccount -> {
                     nav.switchTab(AccountsRoute)
                     nav.navigate(AccountDetailRoute(r.id)) { launchSingleTop = true }
+                }
+                LaunchRequest.ShowUpdate -> {
+                    nav.switchTab(HomeRoute)
+                    UpdateNotifier.cancel(context)
+                    showUpdate = true
+                    container.updater.check()
                 }
                 is LaunchRequest.OpenSubscription -> {
                     nav.switchTab(BudgetsRoute)
@@ -728,6 +737,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         onPayCard = { card, amount -> openQuickAdd(EntryRoute(payCard = card, amountPaise = amount)) },
                     )
                 }
+                // Opened from the "Update MNYBOXD" notification.
+                io.github.sharveshar.mnyboxd.ui.update.UpdatePopup(visible = showUpdate, anchor = null, onClose = { showUpdate = false })
                 // The bill for what was just added, above everything else on this screen.
                 BillPrinterHost(
                     printer,
