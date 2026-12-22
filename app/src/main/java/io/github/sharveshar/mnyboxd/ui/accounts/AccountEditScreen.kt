@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +67,8 @@ import io.github.sharveshar.mnyboxd.data.repo.AccountInput
 import io.github.sharveshar.mnyboxd.data.repo.WriteResult
 import io.github.sharveshar.mnyboxd.domain.ledger.BalanceCalculator
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
+import io.github.sharveshar.mnyboxd.ui.cards.DayOfMonthPicker
+import io.github.sharveshar.mnyboxd.ui.cards.ordinal
 import io.github.sharveshar.mnyboxd.ui.common.AccountUi
 import io.github.sharveshar.mnyboxd.ui.components.AmountField
 import io.github.sharveshar.mnyboxd.ui.components.OriginPopup
@@ -75,7 +79,9 @@ import io.github.sharveshar.mnyboxd.ui.components.rememberOriginAnchor
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -93,6 +99,11 @@ data class AccountEditState(
     val linkedAccountId: Long? = null,
     val creditLimitText: String = "",
     val colorIndex: Int = 0,
+    val statementDay: Int? = null,
+    val dueDay: Int? = null,
+    val billReminders: Boolean = true,
+    /** Credit card tools are on, so bill dates are asked for. */
+    val cardsEnabled: Boolean = false,
     val archived: Boolean = false,
     val referenced: Boolean = false,
     val banks: List<AccountUi> = emptyList(),
@@ -105,9 +116,14 @@ sealed interface AccountEditEvent {
     data object Deleted : AccountEditEvent
 }
 
-class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHandle) : ViewModel() {
+class AccountEditViewModel(
+    private val repos: Repositories,
+    handle: SavedStateHandle,
+    cardsEnabled: Flow<Boolean> = flowOf(false),
+) : ViewModel() {
     // Read by key so the same screen serves AccountEditRoute and AccountEditSheetRoute (both have `id`).
     private val id = handle.get<Long>("id")?.takeIf { it > 0 }
+    private val startType = handle.get<String>("type")
     private val form = MutableStateFlow(
         (if (handle.get<Boolean>("loaded") == true) restore(handle) else null) ?: AccountEditState(editing = id != null),
     )
@@ -115,8 +131,8 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
     private val _events = Channel<AccountEditEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    val state: StateFlow<AccountEditState> = combine(form, repos.accounts.observeWithBalances()) { f, rows ->
-        f.copy(banks = AccountUi.from(rows).filter { it.type.isBank && !it.archived && it.id != id })
+    val state: StateFlow<AccountEditState> = combine(form, repos.accounts.observeWithBalances(), cardsEnabled) { f, rows, cards ->
+        f.copy(banks = AccountUi.from(rows).filter { it.type.isBank && !it.archived && it.id != id }, cardsEnabled = cards)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), form.value)
 
     init {
@@ -137,13 +153,17 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
                     linkedAccountId = a.linkedAccountId,
                     creditLimitText = a.creditLimitPaise?.let { AmountInput.fromPaise(it).text }.orEmpty(),
                     colorIndex = a.colorIndex,
+                    statementDay = a.statementDay,
+                    dueDay = a.dueDay,
+                    billReminders = a.billReminders,
                     archived = a.archived,
                     referenced = repos.accounts.isReferenced(id),
                 ),
             )
         } else {
             val count = repos.accounts.observeWithBalances().first().size
-            update(form.value.copy(colorIndex = count % 10))
+            val type = AccountType.entries.firstOrNull { it.name == startType } ?: form.value.type
+            update(form.value.copy(colorIndex = count % 10, type = type))
         }
     }
 
@@ -157,6 +177,9 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
         savedHandle["linked"] = s.linkedAccountId
         savedHandle["limit"] = s.creditLimitText
         savedHandle["color"] = s.colorIndex
+        savedHandle["statementDay"] = s.statementDay
+        savedHandle["dueDay"] = s.dueDay
+        savedHandle["billReminders"] = s.billReminders
         savedHandle["archived"] = s.archived
         savedHandle["referenced"] = s.referenced
     }
@@ -171,6 +194,9 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
             linkedAccountId = h["linked"],
             creditLimitText = h["limit"] ?: "",
             colorIndex = h["color"] ?: 0,
+            statementDay = h["statementDay"],
+            dueDay = h["dueDay"],
+            billReminders = h["billReminders"] ?: true,
             archived = h["archived"] ?: false,
             referenced = h["referenced"] ?: false,
         )
@@ -183,6 +209,10 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
     fun setLinked(id: Long) = update(form.value.copy(linkedAccountId = id))
     fun setLimit(v: String) = update(form.value.copy(creditLimitText = v))
     fun setColor(i: Int) = update(form.value.copy(colorIndex = i))
+    fun setStatementDay(d: Int?) = update(form.value.copy(statementDay = d))
+    fun setDueDay(d: Int?) = update(form.value.copy(dueDay = d))
+    fun setBillReminders(on: Boolean) = update(form.value.copy(billReminders = on))
+    fun clearBillDays() = update(form.value.copy(statementDay = null, dueDay = null))
 
     fun save() {
         val f = form.value
@@ -193,7 +223,7 @@ class AccountEditViewModel(private val repos: Repositories, handle: SavedStateHa
         if (f.creditLimitText.isNotBlank() && limit == null) { form.value = f.copy(error = "Enter a valid credit limit"); return }
         form.value = f.copy(busy = true)
         viewModelScope.launch {
-            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex)
+            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex, f.statementDay, f.dueDay, f.billReminders)
             val r = if (id == null) repos.accounts.create(input) else repos.accounts.update(id, input)
             when (r) {
                 is WriteResult.Ok -> _events.send(AccountEditEvent.Done)
@@ -295,6 +325,9 @@ fun AccountEditScreen(viewModel: AccountEditViewModel, onDone: () -> Unit, onDel
             AnimatedVisibility(s.type == AccountType.CREDIT_CARD) {
                 AmountField(value = s.creditLimitText, onValueChange = viewModel::setLimit, label = "Credit limit (optional)")
             }
+            AnimatedVisibility(s.type == AccountType.CREDIT_CARD && s.cardsEnabled) {
+                CardBillFields(s, viewModel)
+            }
             Text("Colour", style = MaterialTheme.typography.labelMedium, color = Mnyboxd.colors.muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Mnyboxd.colors.categoryPalette.forEachIndexed { i, c ->
@@ -358,6 +391,51 @@ fun AccountEditScreen(viewModel: AccountEditViewModel, onDone: () -> Unit, onDel
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                 ) { Text("Delete") }
             }
+        }
+    }
+}
+
+/** Credit cards with credit card tools on: when the statement is made and the bill is due. */
+@Composable
+private fun CardBillFields(s: AccountEditState, viewModel: AccountEditViewModel) {
+    var picking by rememberSaveable { mutableStateOf(0) } // 0 none, 1 statement day, 2 due day
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text("Bill dates", style = MaterialTheme.typography.labelMedium, color = Mnyboxd.colors.muted)
+        Text(
+            "Find these on your card statement. The bill is worked out on the statement day and reminders come before the due day.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Mnyboxd.colors.muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            OutlinedButton(onClick = { picking = if (picking == 1) 0 else 1 }, modifier = Modifier.weight(1f)) {
+                Text(s.statementDay?.let { "Statement: ${ordinal(it)}" } ?: "Statement day")
+            }
+            OutlinedButton(onClick = { picking = if (picking == 2) 0 else 2 }, modifier = Modifier.weight(1f)) {
+                Text(s.dueDay?.let { "Due: ${ordinal(it)}" } ?: "Due day")
+            }
+        }
+        AnimatedVisibility(picking == 1) {
+            DayOfMonthPicker(s.statementDay, { viewModel.setStatementDay(it); picking = if (s.dueDay == null) 2 else 0 }, "Statement day")
+        }
+        AnimatedVisibility(picking == 2) {
+            DayOfMonthPicker(s.dueDay, { viewModel.setDueDay(it); picking = 0 }, "Due day")
+        }
+        if (s.statementDay != null && s.dueDay != null) {
+            Text(
+                "Statement on the ${ordinal(s.statementDay)} of each month, due on the ${ordinal(s.dueDay)}" +
+                    if (s.dueDay <= s.statementDay) " of the next month." else ".",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (s.statementDay != null || s.dueDay != null) {
+            TextButton(onClick = { viewModel.clearBillDays(); picking = 0 }) { Text("Clear bill dates") }
+        }
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = s.billReminders, role = Role.Switch, onValueChange = viewModel::setBillReminders),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Bill reminders for this card", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(checked = s.billReminders, onCheckedChange = null)
         }
     }
 }

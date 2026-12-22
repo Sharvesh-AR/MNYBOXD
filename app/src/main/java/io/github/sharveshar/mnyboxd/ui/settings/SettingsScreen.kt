@@ -92,6 +92,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,6 +123,7 @@ fun SettingsScreen(
     onCategories: () -> Unit,
     onAbout: () -> Unit,
     onReset: () -> Unit,
+    onCards: () -> Unit = {},
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val flow by viewModel.flow.collectAsStateWithLifecycle()
@@ -222,6 +225,24 @@ fun SettingsScreen(
                     // While Android blocks notifications, the row fixes that and only the toggle switches it off.
                     onSwitch = { setCheckIn(it) },
                 ) { if (prefs.checkInEnabled && !notificationsAllowed) allowNotifications() else setCheckIn(it) }
+
+                Group("Credit cards")
+                SwitchRow(
+                    Icons.Rounded.CreditCard,
+                    "Credit card tools",
+                    if (prefs.cardsEnabled) "Bills, due dates, reminders and limit warnings are on"
+                    else "Track card bills, due dates and limits, with reminders",
+                    checked = prefs.cardsEnabled,
+                ) { viewModel.setCardsEnabled(it); if (it && !notificationsAllowed) allowNotifications() }
+                if (prefs.cardsEnabled) {
+                    SettingRow(
+                        Icons.Rounded.NotificationsActive,
+                        "Credit card settings",
+                        "Reminders, reminder time, limit warning, Home pop-up",
+                        chevron = true,
+                        onClick = onCards,
+                    )
+                }
 
                 Group("Privacy")
                 SwitchRow(

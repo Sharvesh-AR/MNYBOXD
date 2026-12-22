@@ -259,6 +259,8 @@ fun BudgetsScreen(
     onSubscriptions: (() -> Unit)? = null,
     loans: LoansSummary = LoansSummary(),
     onLoans: (() -> Unit)? = null,
+    cards: io.github.sharveshar.mnyboxd.ui.cards.CardsUiState? = null,
+    onCards: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var target by remember { mutableStateOf<EditTarget?>(null) }
@@ -337,6 +339,11 @@ fun BudgetsScreen(
         if (onLoans != null) {
             item(key = "loans") {
                 LoansEntryRow(loans, onLoans, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
+            }
+        }
+        if (onCards != null && cards != null && cards.enabled) {
+            item(key = "cards") {
+                io.github.sharveshar.mnyboxd.ui.cards.CardsEntryRow(cards, onCards, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
             }
         }
         if (state.unbudgeted.isNotEmpty()) {

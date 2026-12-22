@@ -46,7 +46,10 @@ class BackupRepository(
             schema = BackupCodec.SCHEMA_VERSION,
             createdAt = clock(),
             accounts = db.accountDao().getAll().map {
-                BackupAccount(it.id, it.name, it.institution, it.type.name, it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt)
+                BackupAccount(
+                    it.id, it.name, it.institution, it.type.name, it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt,
+                    it.statementDay, it.dueDay, it.billReminders, it.billFor, it.billAmountPaise, it.billMinimumPaise, it.billPaid,
+                )
             },
             categories = db.categoryDao().getAll().map {
                 BackupCategory(it.id, it.key, it.name, it.kind.name, it.iconKey, it.colorIndex, it.archived, it.sortOrder)
@@ -113,7 +116,11 @@ class BackupRepository(
                 CategoryEntity(it.id, it.key, it.name, CategoryKind.valueOf(it.kind), it.iconKey, it.colorIndex, it.archived, it.sortOrder)
             })
             val accounts = s.accounts.map {
-                AccountEntity(it.id, it.name, it.institution, AccountType.valueOf(it.type), it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt)
+                AccountEntity(
+                    it.id, it.name, it.institution, AccountType.valueOf(it.type), it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt,
+                    statementDay = it.statementDay, dueDay = it.dueDay, billReminders = it.billReminders, billFor = it.billFor,
+                    billAmountPaise = it.billAmountPaise, billMinimumPaise = it.billMinimumPaise, billPaid = it.billPaid,
+                )
             }
             // Parents before the debit cards that link to them.
             m.insertAccounts(accounts.filter { it.linkedAccountId == null })

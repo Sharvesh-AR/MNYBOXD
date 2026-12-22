@@ -138,5 +138,25 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `migration to 7 adds credit card bill details and keeps every account as it was`() {
+        helper.createDatabase(TEST_DB, 6).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, credit_limit_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'HDFC', '', 'CREDIT_CARD', -500000, 10000000, 0, 0, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 7, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT opening_balance_paise, credit_limit_paise, statement_day, due_day, bill_reminders, bill_paid, limit_alerted FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(-500000, it.getInt(0))
+            assertEquals(10000000, it.getInt(1))
+            assertEquals(true, it.isNull(2))
+            assertEquals(true, it.isNull(3))
+            assertEquals(1, it.getInt(4))
+            assertEquals(0, it.getInt(5))
+            assertEquals(0, it.getInt(6))
+        }
+        db.execSQL("UPDATE accounts SET statement_day = 20, due_day = 8 WHERE id = 1")
+        db.close()
+    }
+
     private companion object { const val TEST_DB = "migration-test" }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +96,15 @@ class AccountsViewModel(repos: Repositories) : ViewModel() {
 }
 
 @Composable
-fun AccountsScreen(viewModel: AccountsViewModel, contentPadding: PaddingValues, onOpen: (Long) -> Unit, onAdd: () -> Unit) {
+fun AccountsScreen(
+    viewModel: AccountsViewModel,
+    contentPadding: PaddingValues,
+    onOpen: (Long) -> Unit,
+    onAdd: () -> Unit,
+    cardsEnabled: Boolean = false,
+    onCards: (() -> Unit)? = null,
+    onTurnOnCards: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showArchived by rememberSaveable { mutableStateOf(false) }
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
@@ -126,6 +135,18 @@ fun AccountsScreen(viewModel: AccountsViewModel, contentPadding: PaddingValues, 
         section("Bank accounts", state.banks)
         section("Cash & wallets", state.cashAndWallets)
         section("Cards", state.cards)
+        // Credit cards: the bills page when the tools are on, otherwise a one-tap way to turn them on.
+        if (state.cards.any { it.type == AccountType.CREDIT_CARD }) {
+            if (cardsEnabled && onCards != null) {
+                item(key = "cards-page") {
+                    TextButton(onClick = onCards, modifier = Modifier.padding(horizontal = Space.sm)) { Text("Credit card bills and limits") }
+                }
+            } else if (!cardsEnabled && onTurnOnCards != null) {
+                item(key = "cards-off") {
+                    io.github.sharveshar.mnyboxd.ui.cards.CardsOffHint(onTurnOnCards, Modifier.padding(horizontal = Space.gutter, vertical = Space.sm))
+                }
+            }
+        }
         if (!state.loading && state.banks.isEmpty() && state.cards.isEmpty()) {
             item(key = "hint") {
                 EmptyState(
@@ -195,6 +216,8 @@ fun AccountDetailScreen(
     onEdit: () -> Unit,
     onAddHere: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
+    cardsViewModel: io.github.sharveshar.mnyboxd.ui.cards.CardsViewModel? = null,
+    onPayBill: ((Long, Long) -> Unit)? = null,
 ) {
     val deleteWithUndo = io.github.sharveshar.mnyboxd.ui.transactions.rememberDeleteWithUndo()
     val accounts by accountsViewModel.state.collectAsStateWithLifecycle()
@@ -271,6 +294,16 @@ fun AccountDetailScreen(
                     }
                 }
                 Spacer(Modifier.height(Space.md))
+            }
+            if (a.type == AccountType.CREDIT_CARD && cardsViewModel != null && onPayBill != null) {
+                item(key = "card-bill") {
+                    val cards by cardsViewModel.state.collectAsStateWithLifecycle()
+                    val card = cards.cards.firstOrNull { it.id == a.id }
+                    if (cards.enabled && card != null) {
+                        io.github.sharveshar.mnyboxd.ui.cards.CardBillSection(card, cards.today, cards.categories, cardsViewModel, onPayBill, onEdit)
+                        Spacer(Modifier.height(Space.md))
+                    }
+                }
             }
             transactionGroups(tx, onOpenTransaction, onDelete = deleteWithUndo)
             if (!tx.loading && tx.groups.isEmpty()) {

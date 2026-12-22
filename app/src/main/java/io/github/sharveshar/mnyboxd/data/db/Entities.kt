@@ -49,6 +49,22 @@ data class AccountEntity(
     @ColumnInfo(name = "is_archived") val archived: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    // Credit cards only (since 2.14). The day of the month the statement is made and the bill is due.
+    @ColumnInfo(name = "statement_day") val statementDay: Int? = null,
+    @ColumnInfo(name = "due_day") val dueDay: Int? = null,
+    /** This card's bill reminders; the kinds and times are set for all cards in Settings. */
+    @ColumnInfo(name = "bill_reminders", defaultValue = "1") val billReminders: Boolean = true,
+    /** The statement date ("2026-12-20") the three bill fields below are about. */
+    @ColumnInfo(name = "bill_for") val billFor: String? = null,
+    /** The bill as printed on the statement, when the user entered it. */
+    @ColumnInfo(name = "bill_amount_paise") val billAmountPaise: Long? = null,
+    @ColumnInfo(name = "bill_minimum_paise") val billMinimumPaise: Long? = null,
+    /** The user marked the bill for [billFor] as paid (for payments MNYBOXD didn't see). */
+    @ColumnInfo(name = "bill_paid", defaultValue = "0") val billPaid: Boolean = false,
+    /** When the last bill reminder was meant for (epoch millis), so none comes twice. Not backed up. */
+    @ColumnInfo(name = "reminded_at") val remindedAt: Long? = null,
+    /** The limit warning was sent and the card is still over it. Not backed up. */
+    @ColumnInfo(name = "limit_alerted", defaultValue = "0") val limitAlerted: Boolean = false,
 )
 
 @Entity(

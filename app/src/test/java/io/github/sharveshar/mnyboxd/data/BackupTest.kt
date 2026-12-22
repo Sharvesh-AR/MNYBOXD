@@ -49,7 +49,8 @@ class BackupTest {
         val txs = TransactionRepository(db, { ZoneId.of("UTC") }, { now })
         val bank = (accounts.create(AccountInput("HDFC", "HDFC Bank", AccountType.SAVINGS, 50_000_00, null, null, 1)) as WriteResult.Ok).id
         val card = (accounts.create(AccountInput("HDFC Debit", "", AccountType.DEBIT_CARD, 0, bank, null, 1)) as WriteResult.Ok).id
-        val cc = (accounts.create(AccountInput("Coral", "ICICI", AccountType.CREDIT_CARD, 0, null, null, 2)) as WriteResult.Ok).id
+        val cc = (accounts.create(AccountInput("Coral", "ICICI", AccountType.CREDIT_CARD, 0, null, 1_00_000_00, 2, statementDay = 20, dueDay = 8, billReminders = false)) as WriteResult.Ok).id
+        io.github.sharveshar.mnyboxd.data.repo.CardRepository(db).setBillAmount(cc, java.time.LocalDate.of(2026, 12, 20), 1_234_00, 100_00)
         val food = db.categoryDao().getAll().first { it.key == "food" }.id
         val exp = (txs.save(TransactionDraft(TransactionType.EXPENSE, 1_000_00, cc, null, food, null, null, null, "=cmd|' /C calc'!A0", now), "a") as SaveResult.Saved).id
         txs.save(TransactionDraft(TransactionType.REFUND, 250_00, cc, null, null, null, null, exp, "partial", now), "b")
@@ -85,6 +86,11 @@ class BackupTest {
         assertEquals(balances(source), balances(target))
         assertEquals(source.transactionDao().getAll(), target.transactionDao().getAll())
         assertEquals(source.budgetDao().getOverrides(), target.budgetDao().getOverrides())
+        // Credit card bill details come back too (reminder bookkeeping isn't backed up).
+        val cardOf = { d: io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase -> kotlinx.coroutines.runBlocking { d.accountDao().getAll().first { it.type == AccountType.CREDIT_CARD } } }
+        assertEquals(cardOf(source).copy(remindedAt = null, limitAlerted = false), cardOf(target))
+        assertEquals(20, cardOf(target).statementDay)
+        assertEquals(1_234_00L, cardOf(target).billAmountPaise)
         // Daily and weekly budgets come back as daily and weekly.
         assertEquals(source.budgetDao().getAll().sortedBy { it.id }, target.budgetDao().getAll().sortedBy { it.id })
         assertEquals(setOf("MONTHLY", "DAILY", "WEEKLY"), snapshot.budgets.map { it.period }.toSet())

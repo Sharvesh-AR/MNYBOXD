@@ -191,6 +191,15 @@ import io.github.sharveshar.mnyboxd.ui.insights.InsightsScreen
 import io.github.sharveshar.mnyboxd.ui.insights.InsightsViewModel
 import io.github.sharveshar.mnyboxd.ui.navigation.AboutRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.AccountDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.CardSettingsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.CardsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
+import io.github.sharveshar.mnyboxd.appContainer
+import io.github.sharveshar.mnyboxd.ui.cards.CardSettingsScreen
+import io.github.sharveshar.mnyboxd.ui.cards.CardSettingsViewModel
+import io.github.sharveshar.mnyboxd.ui.cards.CardsScreen
+import io.github.sharveshar.mnyboxd.ui.cards.CardsViewModel
+import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.ui.navigation.AccountEditRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.AccountsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.BudgetsRoute
@@ -260,6 +269,7 @@ import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsViewModel
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 
@@ -351,6 +361,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     val shellScope = rememberCoroutineScope()
     val messages = remember { AppMessages(snackbar, shellScope) }
     val printer = remember { BillPrinter() }
+    val container = LocalAppContainer.current ?: context.appContainer
+    val cardsPrefs by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = io.github.sharveshar.mnyboxd.data.prefs.UserPreferences())
 
     fun openQuickAdd(route: EntryRoute) {
         // One Quick Add at a time: repeated taps or launches never stack sheets.
@@ -420,6 +432,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onInsights = { nav.switchTab(InsightsRoute) },
                                     onSettings = { nav.navigate(SettingsRoute) },
                                     onSafeToSpend = { nav.navigate(SafeToSpendRoute) { launchSingleTop = true } },
+                                    cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
+                                    onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
                                 )
                             }
                         }
@@ -439,6 +453,9 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     contentPadding = tabPaddingWithAdd,
                                     onOpen = { nav.navigate(AccountDetailRoute(it)) },
                                     onAdd = { nav.navigate(AccountEditRoute()) },
+                                    cardsEnabled = cardsPrefs.cardsEnabled,
+                                    onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
+                                    onTurnOnCards = { shellScope.launch { container.preferences.setCardsEnabled(true) } },
                                 )
                             }
                         }
@@ -460,6 +477,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onSubscriptions = { nav.navigate(SubscriptionsRoute) { launchSingleTop = true } },
                                     loans = loansSummary,
                                     onLoans = { nav.navigate(LoansRoute) { launchSingleTop = true } },
+                                    cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
+                                    onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
                                 )
                             }
                         }
@@ -491,12 +510,14 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onEdit = { nav.navigate(AccountEditRoute(id)) },
                                     onAddHere = { openQuickAdd(EntryRoute(accountId = id)) },
                                     onOpenTransaction = { nav.navigate(TransactionDetailRoute(it)) },
+                                    cardsViewModel = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) },
+                                    onPayBill = { card, amount -> openQuickAdd(EntryRoute(payCard = card, amountPaise = amount)) },
                                 )
                             }
                         }
                         composable<AccountEditRoute> {
                             AccountEditScreen(
-                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h) },
+                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
                                 onDone = { nav.popBackStack() },
                                 onDeleted = { nav.popBackStack(AccountsRoute, inclusive = false) || nav.popBackStack() },
                             )
@@ -511,6 +532,23 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onCategories = { nav.navigate(CategoriesRoute) },
                                 onAbout = { nav.navigate(AboutRoute) },
                                 onReset = { nav.navigate(ResetRoute) },
+                                onCards = { nav.navigate(CardSettingsRoute) },
+                            )
+                        }
+                        composable<CardsRoute> {
+                            CardsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(AccountDetailRoute(it)) },
+                                onAdd = { nav.navigate(AccountEditRoute(type = AccountType.CREDIT_CARD.name)) },
+                                onSettings = { nav.navigate(CardSettingsRoute) { launchSingleTop = true } },
+                                onPayBill = { card, amount -> openQuickAdd(EntryRoute(payCard = card, amountPaise = amount)) },
+                            )
+                        }
+                        composable<CardSettingsRoute> {
+                            CardSettingsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> CardSettingsViewModel(c.preferences) },
+                                onBack = { nav.popBackStack() },
                             )
                         }
                         composable<SafeToSpendRoute> {
@@ -687,6 +725,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                             DataSafety.requestExport()
                             nav.navigate(SettingsRoute) { launchSingleTop = true }
                         },
+                        onPayCard = { card, amount -> openQuickAdd(EntryRoute(payCard = card, amountPaise = amount)) },
                     )
                 }
                 // The bill for what was just added, above everything else on this screen.
@@ -732,7 +771,7 @@ fun NavGraphBuilder.quickAddDestinations(nav: NavHostController) {
         DialogWindowSetup(LocalView.current)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             AccountEditScreen(
-                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h) },
+                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
                 onDone = { nav.popIfTop(back) },
                 onDeleted = { nav.popIfTop(back) },
             )

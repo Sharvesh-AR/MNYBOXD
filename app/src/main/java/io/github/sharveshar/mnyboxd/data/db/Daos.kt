@@ -105,6 +105,41 @@ interface AccountDao {
 
     @Query("SELECT COUNT(*) FROM accounts")
     suspend fun count(): Int
+
+    /** Every transaction that moves money on or off a credit card, for card bills. */
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE account_id IN (SELECT id FROM accounts WHERE type = 'CREDIT_CARD')
+           OR to_account_id IN (SELECT id FROM accounts WHERE type = 'CREDIT_CARD')
+        """,
+    )
+    fun observeCardTransactions(): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE account_id = :id OR to_account_id = :id")
+    suspend fun transactionsOf(id: Long): List<TransactionEntity>
+
+    @Query(
+        "UPDATE accounts SET statement_day = :statementDay, due_day = :dueDay, bill_reminders = :reminders " +
+            "WHERE id = :id AND type = 'CREDIT_CARD'",
+    )
+    suspend fun setBillDays(id: Long, statementDay: Int?, dueDay: Int?, reminders: Boolean): Int
+
+    @Query(
+        "UPDATE accounts SET bill_for = :billFor, bill_amount_paise = :amount, bill_minimum_paise = :minimum, bill_paid = :paid " +
+            "WHERE id = :id AND type = 'CREDIT_CARD'",
+    )
+    suspend fun setBill(id: Long, billFor: String?, amount: Long?, minimum: Long?, paid: Boolean): Int
+
+    @Query("UPDATE accounts SET bill_reminders = :on WHERE id = :id AND type = 'CREDIT_CARD'")
+    suspend fun setBillReminders(id: Long, on: Boolean): Int
+
+    /** Saves that the reminder meant for [at] went out; false if a later one already had. */
+    @Query("UPDATE accounts SET reminded_at = :at WHERE id = :id AND (reminded_at IS NULL OR reminded_at < :at)")
+    suspend fun markReminded(id: Long, at: Long): Int
+
+    @Query("UPDATE accounts SET limit_alerted = :alerted WHERE id = :id AND limit_alerted <> :alerted")
+    suspend fun setLimitAlerted(id: Long, alerted: Boolean): Int
 }
 
 @Dao

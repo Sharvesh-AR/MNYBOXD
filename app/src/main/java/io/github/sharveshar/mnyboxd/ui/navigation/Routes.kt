@@ -46,6 +46,12 @@ import kotlinx.serialization.Serializable
 /** New subscription (id 0) or edit one. */
 @Serializable data class SubscriptionEditRoute(val id: Long = 0L)
 
+/** Credit cards: bills, limits and spending, when credit card tools are on. */
+@Serializable object CardsRoute
+
+/** Settings → Credit cards: reminders, warnings and what shows where. */
+@Serializable object CardSettingsRoute
+
 /** Money lent and borrowed, reached from the Budgets tab. */
 @Serializable object LoansRoute
 @Serializable data class LoanDetailRoute(val id: Long)
@@ -75,11 +81,15 @@ data class EntryRoute(
     val origin: String = "",
     /** A paid subscription payment to record as an expense (0 = none): the form starts filled in. */
     val subscriptionPayment: Long = 0L,
+    /** A credit card bill to pay (0 = none): a transfer to this card, for [amountPaise] if given. */
+    val payCard: Long = 0L,
+    val amountPaise: Long = 0L,
 )
 
 @Serializable data class TransactionDetailRoute(val id: Long)
 @Serializable data class AccountDetailRoute(val id: Long)
-@Serializable data class AccountEditRoute(val id: Long = 0L)
+/** New account (id 0, starting as [type] if given, e.g. "CREDIT_CARD") or edit one. */
+@Serializable data class AccountEditRoute(val id: Long = 0L, val type: String = "")
 
 /** The account editor opened from inside Quick Add: a full-screen dialog stacked on the sheet. */
 @Serializable data class AccountEditSheetRoute(val id: Long = 0L)

@@ -76,6 +76,11 @@ object BackupValidator {
             if (kotlin.math.abs(a.openingBalancePaise) > Money.MAX_PAISE) fail("Account ${a.id} opening balance out of range")
             a.creditLimitPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} credit limit out of range") }
             if (a.colorIndex !in 0..9) fail("Account ${a.id} has an invalid colour")
+            if (a.statementDay != null && a.statementDay !in 1..31) fail("Account ${a.id} has an invalid statement day")
+            if (a.dueDay != null && a.dueDay !in 1..31) fail("Account ${a.id} has an invalid due day")
+            a.billAmountPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} bill out of range") }
+            a.billMinimumPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} minimum due out of range") }
+            a.billFor?.let { if (!DATE.matches(it) || runCatching { LocalDate.parse(it) }.isFailure) fail("Account ${a.id} has an invalid bill date") }
         }
         for (a in s.accounts) {
             val type = accountTypes[a.id] ?: continue
