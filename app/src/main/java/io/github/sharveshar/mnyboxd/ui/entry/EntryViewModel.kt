@@ -67,6 +67,13 @@ data class EntryForm(
     val voiceTranscript: String? = null,
     val voiceIssues: List<VoiceIssue> = emptyList(),
     val initialized: Boolean = false,
+    /** The trip it's part of (Trips and other currencies). */
+    val tripId: Long? = null,
+    /** Paid in another currency: the code, and the amount typed in it (the keypad then types that). */
+    val foreignCurrency: String? = null,
+    val foreignText: String = "",
+    /** Rupees per one unit of [foreignCurrency], as typed ("83.25"). */
+    val rateText: String = "",
 ) {
     val amount: AmountInput get() = AmountInput(amountText)
 }
@@ -192,6 +199,9 @@ class EntryViewModel(
                     clientRef = t.clientRef,
                     refundOf = t.refundOfId,
                     editId = t.id,
+                    tripId = t.tripId,
+                    foreignCurrency = t.foreignCurrency,
+                    foreignText = t.foreignAmount?.let { AmountInput.fromPaise(it).text }.orEmpty(),
                 )
                 t.refundOfId?.let { loadRefundInfo(it) }
             }
@@ -398,6 +408,9 @@ class EntryViewModel(
                     refundOfId = f.refundOf,
                     description = f.note,
                     occurredAt = f.occurredAt,
+                    tripId = f.tripId.takeIf { f.type != TransactionType.TRANSFER },
+                    foreignCurrency = f.foreignCurrency.takeIf { f.type != TransactionType.TRANSFER && AmountInput(f.foreignText).isValid },
+                    foreignAmount = AmountInput(f.foreignText).paise.takeIf { f.foreignCurrency != null && f.type != TransactionType.TRANSFER },
                 )
                 when (val r = repos.transactions.save(draft, f.clientRef, f.editId)) {
                     is SaveResult.Saved -> {

@@ -59,6 +59,7 @@ import io.github.sharveshar.mnyboxd.ui.components.staggered
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -98,8 +99,20 @@ data class InsightsUiState(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
+/** A month for Insights to open on, from outside (the monthly recap notification). */
+object InsightsRequest {
+    val month = kotlinx.coroutines.flow.MutableStateFlow<YearMonth?>(null)
+}
+
 class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandle) : ViewModel() {
     private val monthFlow = handle.getStateFlow("month", YearMonth.now().toString())
+
+    init {
+        // The monthly recap notification asks for last month.
+        viewModelScope.launch {
+            InsightsRequest.month.collect { m -> if (m != null) { handle["month"] = m.toString(); InsightsRequest.month.value = null } }
+        }
+    }
 
     val state: StateFlow<InsightsUiState> = combine(monthFlow, Today.date) { m, t -> YearMonth.parse(m) to t }
         .flatMapLatest { (month, today) ->

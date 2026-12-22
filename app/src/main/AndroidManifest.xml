@@ -250,6 +250,20 @@
           Credit card bill reminders and "Mark as paid" from a reminder: the same pattern again, one
           inexact alarm set after the system broadcasts below. Uses the permissions above; nothing new.
         -->
+        <!--
+          Morning jobs (2.15+): add the repeating transactions that are due and send the monthly
+          recap, from one inexact, non-waking daily alarm, set again after the broadcasts below.
+          Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".reminders.DailyWorkReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".reminders.CardReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -261,6 +261,8 @@ fun BudgetsScreen(
     onLoans: (() -> Unit)? = null,
     cards: io.github.sharveshar.mnyboxd.ui.cards.CardsUiState? = null,
     onCards: (() -> Unit)? = null,
+    /** More rows after the cards (repeating, trips), each given its padding. */
+    extraRows: List<Pair<String, @Composable (Modifier) -> Unit>> = emptyList(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var target by remember { mutableStateOf<EditTarget?>(null) }
@@ -346,6 +348,7 @@ fun BudgetsScreen(
                 io.github.sharveshar.mnyboxd.ui.cards.CardsEntryRow(cards, onCards, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
             }
         }
+        extraRows.forEach { (key, row) -> item(key = key) { row(Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md)) } }
         if (state.unbudgeted.isNotEmpty()) {
             item(key = "unb-h") { SectionHeader("Other spending this month", Modifier.padding(horizontal = Space.gutter, vertical = Space.xs)) }
             items(state.unbudgeted, key = { "u" + it.first.id }) { (c, amt) ->

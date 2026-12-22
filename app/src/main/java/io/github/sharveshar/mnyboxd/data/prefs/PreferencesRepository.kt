@@ -99,6 +99,8 @@ data class UserPreferences(
     val appLockAfterSeconds: Int = 0,
     /** The month ("2026-11") the last monthly recap notification was about. */
     val recapNotifiedMonth: String? = null,
+    /** The rupee rate last typed for each currency ("USD" → "83.25"). */
+    val currencyRates: Map<String, String> = emptyMap(),
 ) {
     fun has(feature: Feature): Boolean = features[feature] ?: feature.default
     val appLockOn: Boolean get() = appLockPin != null
@@ -157,6 +159,7 @@ class PreferencesRepository(private val context: Context) {
         val appLockBiometric = booleanPreferencesKey("app_lock_biometric")
         val appLockAfter = intPreferencesKey("app_lock_after_seconds")
         val recapNotifiedMonth = stringPreferencesKey("recap_notified_month")
+        val currencyRates = stringPreferencesKey("currency_rates")
     }
 
     /** "0,1,3" → {0, 1, 3}, keeping only the offered choices; "" is no days-before reminders. */
@@ -210,6 +213,7 @@ class PreferencesRepository(private val context: Context) {
                 appLockBiometric = p[Keys.appLockBiometric] ?: true,
                 appLockAfterSeconds = p[Keys.appLockAfter]?.takeIf { it >= 0 } ?: 0,
                 recapNotifiedMonth = p[Keys.recapNotifiedMonth],
+                currencyRates = io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRates(p[Keys.currencyRates]),
             )
         }
 
@@ -269,6 +273,10 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setAppLockPin(pinHash: String?) = context.dataStore.edit { if (pinHash != null) it[Keys.appLockPin] = pinHash else it.remove(Keys.appLockPin) }
     suspend fun setAppLockBiometric(on: Boolean) = context.dataStore.edit { it[Keys.appLockBiometric] = on }
     suspend fun setAppLockAfter(seconds: Int) = context.dataStore.edit { it[Keys.appLockAfter] = seconds.coerceAtLeast(0) }
+    suspend fun rememberRate(code: String, rate: String) = context.dataStore.edit {
+        val all = io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRates(it[Keys.currencyRates]) + (code to rate.trim())
+        it[Keys.currencyRates] = io.github.sharveshar.mnyboxd.domain.currency.Currencies.serializeRates(all)
+    }
     suspend fun setRecapNotified(month: String) = context.dataStore.edit { it[Keys.recapNotifiedMonth] = month }
     suspend fun setTourPending(pending: Boolean) = context.dataStore.edit { it[Keys.tourPending] = pending }
 

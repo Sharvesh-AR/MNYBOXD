@@ -49,6 +49,17 @@ import kotlinx.serialization.Serializable
 /** Credit cards: bills, limits and spending, when credit card tools are on. */
 @Serializable object CardsRoute
 
+/** Repeating transactions, from the Budgets tab. */
+@Serializable object RepeatingRoute
+
+/** New repeating transaction (id 0) or edit one. */
+@Serializable data class RepeatingEditRoute(val id: Long = 0L)
+
+/** Trips (Trips and other currencies). */
+@Serializable object TripsRoute
+@Serializable data class TripDetailRoute(val id: Long)
+@Serializable data class TripEditRoute(val id: Long = 0L)
+
 /** Settings → App lock. */
 @Serializable object AppLockRoute
 

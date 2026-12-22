@@ -50,6 +50,10 @@ sealed interface LaunchRequest {
     data class OpenSubscription(val id: Long) : LaunchRequest
     /** The "Update MNYBOXD" notification: Home, with the update pop-up open. */
     data object ShowUpdate : LaunchRequest
+    /** "Added: Salary": the repeating transactions page. */
+    data object OpenRepeating : LaunchRequest
+    /** The monthly recap notification: Insights on last month. */
+    data object OpenRecap : LaunchRequest
 }
 
 class MainActivity : ComponentActivity() {
@@ -128,6 +132,8 @@ class MainActivity : ComponentActivity() {
             ACTION_VOICE_ADD -> LaunchRequest.Voice
             ACTION_OPEN_HOME -> LaunchRequest.Open(AppTab.HOME)
             ACTION_SHOW_UPDATE -> LaunchRequest.ShowUpdate
+            ACTION_OPEN_REPEATING -> LaunchRequest.OpenRepeating
+            ACTION_OPEN_RECAP -> LaunchRequest.OpenRecap
             ACTION_OPEN_BUDGETS -> LaunchRequest.Open(AppTab.BUDGETS)
             ACTION_OPEN_ACCOUNTS -> LaunchRequest.Open(AppTab.ACCOUNTS)
             ACTION_OPEN_INSIGHTS -> LaunchRequest.Open(AppTab.INSIGHTS)
@@ -177,6 +183,8 @@ class MainActivity : ComponentActivity() {
         const val ACTION_ADD_INCOME = "${StableNames.PACKAGE_ID}.action.ADD_INCOME"
         const val ACTION_OPEN_HOME = "${StableNames.PACKAGE_ID}.action.OPEN_HOME"
         const val ACTION_SHOW_UPDATE = "${StableNames.PACKAGE_ID}.action.SHOW_UPDATE"
+        const val ACTION_OPEN_REPEATING = "${StableNames.PACKAGE_ID}.action.OPEN_REPEATING"
+        const val ACTION_OPEN_RECAP = "${StableNames.PACKAGE_ID}.action.OPEN_RECAP"
         const val ACTION_OPEN_BUDGETS = "${StableNames.PACKAGE_ID}.action.OPEN_BUDGETS"
         const val ACTION_OPEN_ACCOUNTS = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNTS"
         const val ACTION_OPEN_INSIGHTS = "${StableNames.PACKAGE_ID}.action.OPEN_INSIGHTS"

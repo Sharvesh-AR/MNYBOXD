@@ -88,6 +88,11 @@ data class TransactionDraft(
     val refundOfId: Long? = null,
     val description: String = "",
     val occurredAt: Long,
+    /** The trip it belongs to, if any (since 2.15). */
+    val tripId: Long? = null,
+    /** Paid in another currency: its ISO code and the amount in hundredths of it (since 2.15). */
+    val foreignCurrency: String? = null,
+    val foreignAmount: Long? = null,
 )
 
 /** A draft after debit-card resolution: [accountId] is always a balance-holding account. */

@@ -47,6 +47,9 @@ class Repositories(db: MnyboxdDatabase) {
     val subscriptions = SubscriptionRepository(db)
     val loans = LoanRepository(db)
     val cards = CardRepository(db)
+    val recurring = io.github.sharveshar.mnyboxd.data.repo.RecurringRepository(db)
+    val trips = io.github.sharveshar.mnyboxd.data.repo.TripRepository(db)
+    val attachments = io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository(db)
     val backup = BackupRepository(db)
 }
 
@@ -104,6 +107,16 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     if (!on) UpdateNotifier.cancel(appContext)
                 }
             }
+        }
+        // Morning jobs: the daily alarm, and a run now (and each new day while MNYBOXD stays open)
+        // so repeating transactions are added as soon as the database is open.
+        appScope.launch { runCatching { io.github.sharveshar.mnyboxd.reminders.DailyWork.schedule(appContext) } }
+        appScope.launch {
+            combine(databaseManager.state, Today.date, preferences.preferences.map { it.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.REPEATING) }.distinctUntilChanged()) { s, d, on -> Triple(s, d, on) }
+                .collectLatest { (state, _, on) ->
+                    if (state !is DatabaseState.Ready || !on) return@collectLatest
+                    runCatching { io.github.sharveshar.mnyboxd.reminders.DailyWork.run(appContext, this@AppContainer, notify = false) }
+                }
         }
         // Expense Check-in: (re)sets the one 7 PM alarm; does nothing if it's switched off.
         appScope.launch { runCatching { ExpenseCheckIn.schedule(appContext) } }

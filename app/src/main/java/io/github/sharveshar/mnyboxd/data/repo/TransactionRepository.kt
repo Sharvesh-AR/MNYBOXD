@@ -151,6 +151,10 @@ class TransactionRepository(
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
             clientRef = existing?.clientRef ?: clientRef,
+            tripId = draft.tripId,
+            // Both or neither, and only sensible values.
+            foreignCurrency = draft.foreignCurrency?.takeIf { c -> Regex("[A-Z]{3}").matches(c) && draft.foreignAmount != null && draft.foreignAmount in 1..Money.MAX_PAISE },
+            foreignAmount = draft.foreignAmount?.takeIf { draft.foreignCurrency != null && Regex("[A-Z]{3}").matches(draft.foreignCurrency) && it in 1..Money.MAX_PAISE },
         )
         val id = if (existing != null) {
             dao.update(entity)

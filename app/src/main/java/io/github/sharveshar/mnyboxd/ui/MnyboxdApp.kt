@@ -194,6 +194,25 @@ import io.github.sharveshar.mnyboxd.ui.navigation.AboutRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.AccountDetailRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CardSettingsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CardsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.RepeatingRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.RepeatingEditRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripEditRoute
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEditScreen
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEditViewModel
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEntryRow
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingScreen
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripDetailScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripDetailViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripEditScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripEditViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripsEntryRow
+import io.github.sharveshar.mnyboxd.ui.trips.TripsScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripsViewModel
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
+import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.update.UpdateNotifier
@@ -391,6 +410,14 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     showUpdate = true
                     container.updater.check()
                 }
+                LaunchRequest.OpenRepeating -> {
+                    nav.switchTab(BudgetsRoute)
+                    nav.navigate(RepeatingRoute) { launchSingleTop = true }
+                }
+                LaunchRequest.OpenRecap -> {
+                    io.github.sharveshar.mnyboxd.ui.insights.InsightsRequest.month.value = java.time.YearMonth.now().minusMonths(1)
+                    nav.switchTab(InsightsRoute)
+                }
                 is LaunchRequest.OpenSubscription -> {
                     nav.switchTab(BudgetsRoute)
                     nav.navigate(SubscriptionsRoute) { launchSingleTop = true }
@@ -488,6 +515,19 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onLoans = { nav.navigate(LoansRoute) { launchSingleTop = true } },
                                     cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
                                     onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
+                                    extraRows = buildList {
+                                        if (cardsPrefs.has(Feature.REPEATING)) {
+                                            val repeating = mnyboxdViewModel { c, _ -> RepeatingViewModel(c.repositories) }
+                                            val rows by repeating.rows.collectAsStateWithLifecycle()
+                                            val today by Today.date.collectAsStateWithLifecycle()
+                                            add("repeating" to { m: Modifier -> RepeatingEntryRow(rows, today, { nav.navigate(RepeatingRoute) { launchSingleTop = true } }, m) })
+                                        }
+                                        if (cardsPrefs.has(Feature.CURRENCY)) {
+                                            val trips = mnyboxdViewModel { c, _ -> TripsViewModel(c.repositories) }
+                                            val list by trips.trips.collectAsStateWithLifecycle()
+                                            add("trips" to { m: Modifier -> TripsEntryRow(list, { nav.navigate(TripsRoute) { launchSingleTop = true } }, m) })
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -633,6 +673,36 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     else nav.navigate(SubscriptionDetailRoute(id)) { popUpTo<SubscriptionEditRoute> { inclusive = true } }
                                 },
                             )
+                        }
+                        composable<RepeatingRoute> {
+                            RepeatingScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> RepeatingViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(RepeatingEditRoute(it)) },
+                                onAdd = { nav.navigate(RepeatingEditRoute()) },
+                            )
+                        }
+                        composable<RepeatingEditRoute> {
+                            RepeatingEditScreen(mnyboxdViewModel { c, h -> RepeatingEditViewModel(c.repositories, h) }, onClose = { nav.popBackStack() })
+                        }
+                        composable<TripsRoute> {
+                            TripsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> TripsViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(TripDetailRoute(it)) },
+                                onAdd = { nav.navigate(TripEditRoute()) },
+                            )
+                        }
+                        composable<TripDetailRoute> {
+                            TripDetailScreen(
+                                viewModel = mnyboxdViewModel { c, h -> TripDetailViewModel(c.repositories, h) },
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(TripEditRoute(it)) },
+                                onOpenTransaction = { nav.navigate(TransactionDetailRoute(it)) },
+                            )
+                        }
+                        composable<TripEditRoute> {
+                            TripEditScreen(mnyboxdViewModel { c, h -> TripEditViewModel(c.repositories, h) }, onClose = { nav.popBackStack() })
                         }
                         composable<LoansRoute> {
                             LoansScreen(
