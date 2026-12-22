@@ -6,11 +6,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!--
-      MNYBOXD's own updates, and nothing else: once a day while the app is open (Settings → Tell me
-      about updates) and when the user taps Check for updates, it asks GitHub for its latest release.
-      Only when the user says so does it download MNYBOXD.apk and hand the file to Android's installer
-      (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is sent and nothing
-      runs in the background. See AppUpdater and SECURITY.md.
+      MNYBOXD's own updates, and nothing else: when Home opens (at most every 15 minutes), every few
+      hours in the background for the "Update MNYBOXD" notification (Settings → Tell me about
+      updates switches both off), and when the user taps Check for updates, it asks GitHub for its
+      latest release. Only when the user says so does it download MNYBOXD.apk and hand the file to
+      Android's installer (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is
+      sent. See AppUpdater, UpdateNotifier and SECURITY.md.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -22,6 +23,12 @@
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!--
+      App lock (Settings → App lock): fingerprint or face as well as the PIN, if the user wants.
+      A normal permission, granted at install; nothing biometric ever reaches MNYBOXD.
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Microphone is optional: the app is fully usable without it. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

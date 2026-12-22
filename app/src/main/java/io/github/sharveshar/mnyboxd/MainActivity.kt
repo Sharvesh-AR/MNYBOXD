@@ -53,6 +53,19 @@ sealed interface LaunchRequest {
 }
 
 class MainActivity : ComponentActivity() {
+    // Another app's screen opened from here (a file picker, the share sheet, Android settings)
+    // is a trip MNYBOXD expects to come back from: the app lock doesn't treat it as leaving.
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        super.startActivity(intent, options)
+    }
+
+    @Deprecated("Called by the Activity Result APIs")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
     private val launchRequests = Channel<LaunchRequest>(Channel.CONFLATED)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,7 +95,9 @@ class MainActivity : ComponentActivity() {
             val intro = remember { mutableStateOf(playIntro) }
             CompositionLocalProvider(LocalReducedMotion provides reduced, LocalSecureWindows provides secure, LocalWordmarkIntro provides intro) {
                 AnimatedMnyboxdTheme(palette, reduced) {
-                    MnyboxdApp(container, launchRequests.receiveAsFlow())
+                    io.github.sharveshar.mnyboxd.ui.lock.AppLockGate(container) {
+                        MnyboxdApp(container, launchRequests.receiveAsFlow())
+                    }
                 }
             }
         }

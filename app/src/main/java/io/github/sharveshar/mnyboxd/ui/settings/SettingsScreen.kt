@@ -37,6 +37,9 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ToggleOn
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
@@ -124,6 +127,8 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onReset: () -> Unit,
     onCards: () -> Unit = {},
+    onAppLock: () -> Unit = {},
+    onFeatures: () -> Unit = {},
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val flow by viewModel.flow.collectAsStateWithLifecycle()
@@ -205,6 +210,15 @@ fun SettingsScreen(
                     checked = prefs.billsEnabled,
                 ) { viewModel.setBillsEnabled(it) }
 
+                Group("Features")
+                SettingRow(
+                    Icons.Rounded.ToggleOn,
+                    "Features",
+                    Feature.entries.filter(prefs::has).let { on -> if (on.isEmpty()) "Calculator, split, repeating, receipts and more" else on.joinToString { it.title.lowercase().replaceFirstChar(Char::titlecase) }.let { "On: $it" } },
+                    chevron = true,
+                    onClick = onFeatures,
+                )
+
                 Group("Shortcuts")
                 SettingRow(
                     Icons.Rounded.TouchApp,
@@ -245,6 +259,14 @@ fun SettingsScreen(
                 }
 
                 Group("Privacy")
+                SettingRow(
+                    Icons.Rounded.Lock,
+                    "App lock",
+                    if (prefs.appLockOn) "On. PIN" + (if (prefs.appLockBiometric) ", fingerprint or face" else "") + " · " + io.github.sharveshar.mnyboxd.security.AppLock.afterLabel(prefs.appLockAfterSeconds).lowercase()
+                    else "Ask for a PIN or fingerprint when MNYBOXD opens",
+                    chevron = true,
+                    onClick = onAppLock,
+                )
                 SwitchRow(
                     Icons.Rounded.VisibilityOff,
                     "Hide app contents",
@@ -252,7 +274,7 @@ fun SettingsScreen(
                     checked = prefs.secureScreen,
                 ) { viewModel.setSecureScreen(it) }
                 SettingRow(
-                    Icons.Rounded.Lock,
+                    Icons.Rounded.Shield,
                     "Your data stays on this phone",
                     "Encrypted on-device database. No account, no ads or trackers, and MNYBOXD goes online only to look for its own updates. Android cloud backup is turned off for MNYBOXD, so uninstalling the app deletes your data: export a backup below first, and import it after you reinstall.",
                 )

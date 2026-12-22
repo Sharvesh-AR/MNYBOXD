@@ -65,7 +65,7 @@ class ManifestPolicyTest {
         assertEquals(
             listOf(
                 Manifest.permission.RECORD_AUDIO, Manifest.permission.INTERNET, Manifest.permission.REQUEST_INSTALL_PACKAGES,
-                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECEIVE_BOOT_COMPLETED,
+                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECEIVE_BOOT_COMPLETED, Manifest.permission.USE_BIOMETRIC,
             ).sorted(),
             requested.sorted(),
         )

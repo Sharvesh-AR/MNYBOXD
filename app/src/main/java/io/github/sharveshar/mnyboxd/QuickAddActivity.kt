@@ -61,6 +61,19 @@ import io.github.sharveshar.mnyboxd.ui.theme.ThemeCache
  * while Quick Add is already showing is ignored, so a shortcut can never stack two pop-ups.
  */
 class QuickAddActivity : ComponentActivity() {
+    // Another app's screen opened from here (a file picker, the share sheet, Android settings)
+    // is a trip MNYBOXD expects to come back from: the app lock doesn't treat it as leaving.
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        super.startActivity(intent, options)
+    }
+
+    @Deprecated("Called by the Activity Result APIs")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -95,7 +108,9 @@ class QuickAddActivity : ComponentActivity() {
                         db is DatabaseState.Opening || p == null -> Unit
                         // First run, or the database needs attention: the full app handles those.
                         db !is DatabaseState.Ready || !p.onboardingDone -> LaunchedEffect(Unit) { openAppInstead() }
-                        else -> QuickAddPopup(startVoice = voice, income = income, onFinished = ::finishQuietly)
+                        else -> io.github.sharveshar.mnyboxd.ui.lock.AppLockGate(container) {
+                            QuickAddPopup(startVoice = voice, income = income, onFinished = ::finishQuietly)
+                        }
                     }
                 }
             }

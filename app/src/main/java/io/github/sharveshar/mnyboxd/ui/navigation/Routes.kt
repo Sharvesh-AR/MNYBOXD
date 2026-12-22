@@ -49,6 +49,12 @@ import kotlinx.serialization.Serializable
 /** Credit cards: bills, limits and spending, when credit card tools are on. */
 @Serializable object CardsRoute
 
+/** Settings → App lock. */
+@Serializable object AppLockRoute
+
+/** Settings → Features: the optional features' switches. */
+@Serializable object FeaturesRoute
+
 /** Settings → Credit cards: reminders, warnings and what shows where. */
 @Serializable object CardSettingsRoute
 

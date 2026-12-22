@@ -542,7 +542,15 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onAbout = { nav.navigate(AboutRoute) },
                                 onReset = { nav.navigate(ResetRoute) },
                                 onCards = { nav.navigate(CardSettingsRoute) },
+                                onAppLock = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute) },
+                                onFeatures = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute) },
                             )
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute> {
+                            io.github.sharveshar.mnyboxd.ui.lock.AppLockSettingsScreen(container, onBack = { nav.popBackStack() })
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute> {
+                            io.github.sharveshar.mnyboxd.ui.settings.FeaturesScreen(container.preferences, onBack = { nav.popBackStack() })
                         }
                         composable<CardsRoute> {
                             CardsScreen(

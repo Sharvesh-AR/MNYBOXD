@@ -57,6 +57,9 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
     val databaseManager = DatabaseManager(context.applicationContext)
     val preferences = PreferencesRepository(context.applicationContext)
 
+    /** Settings → App lock: whether MNYBOXD is locked right now. */
+    val lock = io.github.sharveshar.mnyboxd.security.AppLockController(preferences, appScope)
+
     /** Looks for new versions of MNYBOXD: when Home opens and every few hours for the notification (can be switched off), and when the user asks. */
     val updater by lazy { testUpdater ?: AppUpdater(appContext, appScope, preferences) }
 
@@ -151,6 +154,7 @@ class MnyboxdApplication : Application() {
         container = AppContainer(this)
         container.onDataReset = { context -> WidgetPrefs.clear(context) }
         container.start()
+        registerActivityLifecycleCallbacks(container.lock)
         // Keep home-screen widgets in step with the data while the app runs (no polling).
         WidgetUpdater.observe(this, container)
     }
