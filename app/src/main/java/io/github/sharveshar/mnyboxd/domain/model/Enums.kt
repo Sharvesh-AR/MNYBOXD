@@ -116,3 +116,16 @@ enum class LoanKind(val label: String) {
     LENT("Lent"),
     BORROWED("Borrowed"),
 }
+
+/** How often a repeating transaction comes round (since 2.15). Stored by name. */
+enum class RepeatEvery(val label: String, val unit: String) {
+    DAILY("Daily", "day"),
+    WEEKLY("Weekly", "week"),
+    MONTHLY("Monthly", "month"),
+    YEARLY("Yearly", "year"),
+}
+
+enum class RecurringStatus(val label: String) {
+    ACTIVE("Active"),
+    PAUSED("Paused"),
+}

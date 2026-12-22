@@ -17,6 +17,8 @@ import io.github.sharveshar.mnyboxd.domain.model.GoalStatus
 import io.github.sharveshar.mnyboxd.domain.model.LoanKind
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
+import io.github.sharveshar.mnyboxd.domain.model.RecurringStatus
+import io.github.sharveshar.mnyboxd.domain.model.RepeatEvery
 import io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 
@@ -101,6 +103,7 @@ data class CategoryEntity(
         Index("refund_of_id"),
         Index("occurred_at"),
         Index(value = ["type", "occurred_at"]),
+        Index("trip_id"),
     ],
 )
 data class TransactionEntity(
@@ -123,6 +126,14 @@ data class TransactionEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     /** Idempotency key generated when the entry form opens; a unique index blocks double saves. */
     @ColumnInfo(name = "client_ref") val clientRef: String,
+    /** The trip it was part of (since 2.15). A plain id: a restore replaces trips. */
+    @ColumnInfo(name = "trip_id") val tripId: Long? = null,
+    /**
+     * Paid in another currency (since 2.15): its ISO code ("USD") and the amount in hundredths of
+     * it. [amountPaise] is always what it cost in rupees, and is what every total uses.
+     */
+    @ColumnInfo(name = "foreign_currency") val foreignCurrency: String? = null,
+    @ColumnInfo(name = "foreign_amount") val foreignAmount: Long? = null,
 )
 
 /**
@@ -276,6 +287,8 @@ data class LoanEntity(
     @ColumnInfo(name = "account_id") val accountId: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** A friend's share of a split expense (since 2.15): the client_ref of that expense. */
+    @ColumnInfo(name = "split_of") val splitOf: String? = null,
 )
 
 /** Part (or all) of a loan paid back, on [date], into or out of [accountId] if one was picked. */
@@ -304,4 +317,65 @@ data class LoanRepaymentEntity(
 data class LoanLedgerEntity(
     @PrimaryKey val id: Long = 1,
     @ColumnInfo(name = "account_id") val accountId: Long,
+)
+
+/**
+ * A transaction that repeats (since 2.15): salary, rent, a SIP. On each [nextDate] MNYBOXD adds it
+ * (when [autoAdd]) or asks first. Each one it adds has the client_ref
+ * "recurring:<id>:<date>", so no date can ever be added twice. [anchorDay] is the day of the
+ * month it was set up on, so a rule on the 31st comes back to the 31st after a short month.
+ * Account and category ids are plain ids, not foreign keys, as a restore replaces them.
+ */
+@Entity(tableName = "recurring", indices = [Index("status"), Index("next_date")])
+data class RecurringEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: TransactionType,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "to_account_id") val toAccountId: Long? = null,
+    @ColumnInfo(name = "category_id") val categoryId: Long? = null,
+    val channel: PaymentChannel? = null,
+    val provider: PaymentProvider? = null,
+    val description: String = "",
+    val every: RepeatEvery,
+    /** Every [interval] days, weeks, months or years. */
+    @ColumnInfo(name = "repeat_interval") val interval: Int = 1,
+    @ColumnInfo(name = "anchor_day") val anchorDay: Int,
+    @ColumnInfo(name = "next_date") val nextDate: String,
+    @ColumnInfo(name = "end_date") val endDate: String? = null,
+    /** Added by itself; otherwise MNYBOXD asks with a notification and on Home. */
+    @ColumnInfo(name = "auto_add") val autoAdd: Boolean = true,
+    val status: RecurringStatus = RecurringStatus.ACTIVE,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
+ * A trip (since 2.15): its transactions are those tagged with its id. [currency] is the ISO code
+ * spent in (null = rupees). Dates are ISO; [endDate] null means it's still going.
+ */
+@Entity(tableName = "trips", indices = [Index("is_archived")])
+data class TripEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val currency: String? = null,
+    @ColumnInfo(name = "start_date") val startDate: String,
+    @ColumnInfo(name = "end_date") val endDate: String? = null,
+    @ColumnInfo(name = "budget_paise") val budgetPaise: Long? = null,
+    @ColumnInfo(name = "is_archived") val archived: Boolean = false,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
+ * A receipt photo (since 2.15), kept as a JPEG in MNYBOXD's private files under receipts/.
+ * [transactionId] is a plain id; photos whose transaction is gone are tidied away at start-up.
+ */
+@Entity(tableName = "attachments", indices = [Index("transaction_id")])
+data class AttachmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "transaction_id") val transactionId: Long,
+    @ColumnInfo(name = "file_name") val fileName: String,
+    @ColumnInfo(name = "size_bytes") val sizeBytes: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
 )

@@ -17,6 +17,7 @@ import io.github.sharveshar.mnyboxd.StableNames
         AccountEntity::class, CategoryEntity::class, TransactionEntity::class, BudgetEntity::class, BudgetOverrideEntity::class,
         SavingsGoalEntity::class, GoalContributionEntity::class, SubscriptionEntity::class, SubscriptionPaymentEntity::class,
         LoanEntity::class, LoanRepaymentEntity::class, LoanLedgerEntity::class,
+        RecurringEntity::class, TripEntity::class, AttachmentEntity::class,
     ],
     version = MnyboxdDatabase.VERSION,
     exportSchema = true,
@@ -30,9 +31,12 @@ abstract class MnyboxdDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun subscriptionDao(): SubscriptionDao
     abstract fun loanDao(): LoanDao
+    abstract fun recurringDao(): RecurringDao
+    abstract fun tripDao(): TripDao
+    abstract fun attachmentDao(): AttachmentDao
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
         const val FILE_NAME = StableNames.DATABASE_FILE
 
         /**
@@ -133,6 +137,24 @@ abstract class MnyboxdDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bill_paid` INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("ALTER TABLE `accounts` ADD COLUMN `reminded_at` INTEGER")
                     db.execSQL("ALTER TABLE `accounts` ADD COLUMN `limit_alerted` INTEGER NOT NULL DEFAULT 0")
+                }
+            },
+            // 8: repeating transactions, trips and other currencies, receipt photos, split expenses.
+            // New tables, and new nullable columns on transactions and loans; nothing existing changes.
+            object : androidx.room.migration.Migration(7, 8) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `transactions` ADD COLUMN `trip_id` INTEGER")
+                    db.execSQL("ALTER TABLE `transactions` ADD COLUMN `foreign_currency` TEXT")
+                    db.execSQL("ALTER TABLE `transactions` ADD COLUMN `foreign_amount` INTEGER")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_trip_id` ON `transactions` (`trip_id`)")
+                    db.execSQL("ALTER TABLE `loans` ADD COLUMN `split_of` TEXT")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `recurring` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `account_id` INTEGER NOT NULL, `to_account_id` INTEGER, `category_id` INTEGER, `channel` TEXT, `provider` TEXT, `description` TEXT NOT NULL, `every` TEXT NOT NULL, `repeat_interval` INTEGER NOT NULL, `anchor_day` INTEGER NOT NULL, `next_date` TEXT NOT NULL, `end_date` TEXT, `auto_add` INTEGER NOT NULL, `status` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_status` ON `recurring` (`status`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_next_date` ON `recurring` (`next_date`)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `currency` TEXT, `start_date` TEXT NOT NULL, `end_date` TEXT, `budget_paise` INTEGER, `is_archived` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_is_archived` ON `trips` (`is_archived`)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `attachments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `transaction_id` INTEGER NOT NULL, `file_name` TEXT NOT NULL, `size_bytes` INTEGER NOT NULL, `created_at` INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_transaction_id` ON `attachments` (`transaction_id`)")
                 }
             },
         )
@@ -324,6 +346,36 @@ object IntegrityTriggers {
              OR (NEW.due_date IS NOT NULL AND NEW.due_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
              OR NEW.amount_paise < COALESCE((SELECT SUM(amount_paise) FROM loan_repayments WHERE loan_id = NEW.id), 0)
            BEGIN SELECT RAISE(ABORT, 'invalid loan'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_recurring_ins BEFORE INSERT ON recurring
+           WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX
+             OR NEW.type NOT IN ('EXPENSE', 'INCOME', 'TRANSFER')
+             OR NEW.every NOT IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')
+             OR NEW.status NOT IN ('ACTIVE', 'PAUSED')
+             OR NEW.repeat_interval < 1 OR NEW.repeat_interval > 99
+             OR NEW.anchor_day < 1 OR NEW.anchor_day > 31
+             OR NEW.next_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
+             OR (NEW.end_date IS NOT NULL AND NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
+           BEGIN SELECT RAISE(ABORT, 'invalid repeating transaction'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_recurring_upd BEFORE UPDATE ON recurring
+           WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX
+             OR NEW.type NOT IN ('EXPENSE', 'INCOME', 'TRANSFER')
+             OR NEW.every NOT IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')
+             OR NEW.status NOT IN ('ACTIVE', 'PAUSED')
+             OR NEW.repeat_interval < 1 OR NEW.repeat_interval > 99
+             OR NEW.anchor_day < 1 OR NEW.anchor_day > 31
+             OR NEW.next_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
+             OR (NEW.end_date IS NOT NULL AND NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
+           BEGIN SELECT RAISE(ABORT, 'invalid repeating transaction'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_trip_ins BEFORE INSERT ON trips
+           WHEN length(trim(NEW.name)) = 0 OR NEW.start_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
+             OR (NEW.end_date IS NOT NULL AND (NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' OR NEW.end_date < NEW.start_date))
+             OR (NEW.budget_paise IS NOT NULL AND (NEW.budget_paise <= 0 OR NEW.budget_paise > $MAX))
+           BEGIN SELECT RAISE(ABORT, 'invalid trip'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_trip_upd BEFORE UPDATE ON trips
+           WHEN length(trim(NEW.name)) = 0 OR NEW.start_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
+             OR (NEW.end_date IS NOT NULL AND (NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' OR NEW.end_date < NEW.start_date))
+             OR (NEW.budget_paise IS NOT NULL AND (NEW.budget_paise <= 0 OR NEW.budget_paise > $MAX))
+           BEGIN SELECT RAISE(ABORT, 'invalid trip'); END""",
         // Repayments are positive and can never add up to more than the loan.
         """CREATE TRIGGER IF NOT EXISTS trg_loan_repayment_ins BEFORE INSERT ON loan_repayments
            WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX OR NEW.date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'

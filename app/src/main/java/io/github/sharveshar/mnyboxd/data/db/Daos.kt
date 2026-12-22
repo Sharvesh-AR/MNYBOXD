@@ -43,6 +43,11 @@ data class TransactionRow(
     @ColumnInfo(name = "category_name") val categoryName: String?,
     @ColumnInfo(name = "category_icon") val categoryIcon: String?,
     @ColumnInfo(name = "category_color") val categoryColor: Int?,
+    @ColumnInfo(name = "trip_id") val tripId: Long? = null,
+    @ColumnInfo(name = "foreign_currency") val foreignCurrency: String? = null,
+    @ColumnInfo(name = "foreign_amount") val foreignAmount: Long? = null,
+    /** How many receipt photos it has. */
+    @ColumnInfo(name = "receipts") val receipts: Int = 0,
 )
 
 private const val ROW_SELECT = """
@@ -50,7 +55,8 @@ private const val ROW_SELECT = """
            t.account_id, t.to_account_id, t.category_id, t.refund_of_id, t.instrument_account_id,
            a.name AS account_name, a.type AS account_type, ta.name AS to_account_name,
            ia.name AS instrument_name, c.name AS category_name, c.icon_key AS category_icon,
-           c.color_index AS category_color
+           c.color_index AS category_color, t.trip_id, t.foreign_currency, t.foreign_amount,
+           (SELECT COUNT(*) FROM attachments x WHERE x.transaction_id = t.id) AS receipts
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN accounts ta ON ta.id = t.to_account_id
@@ -224,6 +230,9 @@ interface TransactionDao {
         WHERE (:type IS NULL OR t.type = :type)
           AND (:accountId IS NULL OR t.account_id = :accountId OR t.to_account_id = :accountId OR t.instrument_account_id = :accountId)
           AND (:categoryId IS NULL OR t.category_id = :categoryId)
+          AND (:tripId IS NULL OR t.trip_id = :tripId)
+          AND (:minPaise IS NULL OR t.amount_paise >= :minPaise)
+          AND (:maxPaise IS NULL OR t.amount_paise <= :maxPaise)
           AND t.occurred_at >= :fromMillis AND t.occurred_at < :toMillis
           AND (:query IS NULL
                OR t.description LIKE :query ESCAPE '\'
@@ -243,6 +252,9 @@ interface TransactionDao {
         query: String?,
         amountPaise: Long?,
         limit: Int,
+        tripId: Long? = null,
+        minPaise: Long? = null,
+        maxPaise: Long? = null,
     ): Flow<List<TransactionRow>>
 
     @Query(
@@ -275,6 +287,122 @@ interface TransactionDao {
 
     @Query("$ROW_SELECT ORDER BY t.occurred_at, t.id")
     suspend fun getAllRows(): List<TransactionRow>
+
+    @Query("$ROW_SELECT WHERE t.trip_id = :tripId ORDER BY t.occurred_at DESC, t.id DESC")
+    fun observeTrip(tripId: Long): Flow<List<TransactionRow>>
+
+    /** Every row from [fromMillis] to before [toMillis], oldest first (the calendar, the recap). */
+    @Query("$ROW_SELECT WHERE t.occurred_at >= :fromMillis AND t.occurred_at < :toMillis ORDER BY t.occurred_at, t.id")
+    fun observeBetween(fromMillis: Long, toMillis: Long): Flow<List<TransactionRow>>
+
+    @Query("SELECT client_ref FROM transactions WHERE client_ref IN (:refs)")
+    suspend fun existingRefs(refs: List<String>): List<String>
+
+    @Query("UPDATE transactions SET trip_id = :tripId WHERE id = :id")
+    suspend fun setTrip(id: Long, tripId: Long?)
+}
+
+@Dao
+interface RecurringDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(item: RecurringEntity): Long
+
+    @Update
+    suspend fun update(item: RecurringEntity)
+
+    @Query("DELETE FROM recurring WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM recurring WHERE id = :id")
+    suspend fun get(id: Long): RecurringEntity?
+
+    @Query("SELECT * FROM recurring WHERE id = :id")
+    fun observe(id: Long): Flow<RecurringEntity?>
+
+    @Query("SELECT * FROM recurring ORDER BY status, next_date, id")
+    fun observeAll(): Flow<List<RecurringEntity>>
+
+    @Query("SELECT * FROM recurring ORDER BY id")
+    suspend fun getAll(): List<RecurringEntity>
+
+    @Query("SELECT * FROM recurring WHERE status = 'ACTIVE' AND next_date <= :today ORDER BY next_date, id")
+    suspend fun due(today: String): List<RecurringEntity>
+
+    @Query("SELECT * FROM recurring WHERE status = 'ACTIVE' AND auto_add = 0 AND next_date <= :today ORDER BY next_date, id")
+    fun observeWaiting(today: String): Flow<List<RecurringEntity>>
+
+    /** Transactions it has added: client_ref "recurring:<id>:<date>". */
+    @Query("$ROW_SELECT WHERE t.client_ref LIKE 'recurring:' || :id || ':%' ORDER BY t.occurred_at DESC, t.id DESC LIMIT 24")
+    fun observeAdded(id: Long): Flow<List<TransactionRow>>
+}
+
+@Dao
+interface TripDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(item: TripEntity): Long
+
+    @Update
+    suspend fun update(item: TripEntity)
+
+    @Query("SELECT * FROM trips WHERE id = :id")
+    suspend fun get(id: Long): TripEntity?
+
+    @Query("SELECT * FROM trips WHERE id = :id")
+    fun observe(id: Long): Flow<TripEntity?>
+
+    @Query("SELECT * FROM trips ORDER BY is_archived, start_date DESC, id DESC")
+    fun observeAll(): Flow<List<TripEntity>>
+
+    @Query("SELECT * FROM trips ORDER BY id")
+    suspend fun getAll(): List<TripEntity>
+
+    /** Untags its transactions, then deletes the trip; the transactions themselves stay. */
+    @Query("UPDATE transactions SET trip_id = NULL WHERE trip_id = :id")
+    suspend fun untag(id: Long)
+
+    @Query("DELETE FROM trips WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    /** Spending (expenses less refunds) per trip, in rupees. */
+    @Query(
+        """
+        SELECT trip_id AS tripId,
+               COALESCE(SUM(CASE WHEN type = 'EXPENSE' THEN amount_paise WHEN type = 'REFUND' THEN -amount_paise ELSE 0 END), 0) AS spentPaise,
+               COUNT(*) AS count
+        FROM transactions WHERE trip_id IS NOT NULL GROUP BY trip_id
+        """,
+    )
+    fun observeTotals(): Flow<List<TripTotal>>
+}
+
+data class TripTotal(val tripId: Long, val spentPaise: Long, val count: Int)
+
+@Dao
+interface AttachmentDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(item: AttachmentEntity): Long
+
+    @Query("SELECT * FROM attachments WHERE transaction_id = :transactionId ORDER BY created_at, id")
+    fun observeFor(transactionId: Long): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments WHERE id = :id")
+    suspend fun get(id: Long): AttachmentEntity?
+
+    @Query("DELETE FROM attachments WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM attachments ORDER BY id")
+    suspend fun getAll(): List<AttachmentEntity>
+
+    /** Photos whose transaction has been deleted. */
+    @Query("SELECT * FROM attachments WHERE transaction_id NOT IN (SELECT id FROM transactions)")
+    suspend fun orphans(): List<AttachmentEntity>
+
+    @Query("DELETE FROM attachments")
+    suspend fun deleteAll()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(items: List<AttachmentEntity>)
 }
 
 @Dao
@@ -606,4 +734,16 @@ interface MaintenanceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLoanLedger(item: LoanLedgerEntity)
+
+    @Query("DELETE FROM recurring")
+    suspend fun deleteRecurring()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertRecurring(items: List<RecurringEntity>)
+
+    @Query("DELETE FROM trips")
+    suspend fun deleteTrips()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTrips(items: List<TripEntity>)
 }
