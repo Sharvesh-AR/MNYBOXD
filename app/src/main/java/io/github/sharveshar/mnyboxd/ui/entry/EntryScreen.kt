@@ -150,6 +150,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
@@ -344,6 +346,7 @@ fun EntryScreen(
                     f.amount.text.isEmpty(),
                     f.type,
                     compact = compact,
+                    sum = f.amount.sumDisplay(),
                 )
                 val errorText = state.errors.firstOrNull()?.message
                 AnimatedVisibility(errorText != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -504,6 +507,10 @@ fun EntryScreen(
                         onDecimal = viewModel::decimal,
                         onBackspace = viewModel::backspace,
                         onClear = viewModel::clearAmount,
+                        calculator = Feature.CALCULATOR in state.features,
+                        onOperator = viewModel::operator,
+                        onEquals = viewModel::equalsKey,
+                        canEquals = f.amount.isSum,
                     )
                 }
                 Spacer(Modifier.height(Space.sm))
@@ -864,11 +871,27 @@ private fun FieldLabel(text: String) {
 }
 
 @Composable
-private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier) {
+private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier, sum: String = "") {
     val color = when {
         empty -> Mnyboxd.colors.muted.copy(alpha = 0.6f)
         type == TransactionType.INCOME || type == TransactionType.REFUND -> Mnyboxd.colors.positive
         else -> MaterialTheme.colorScheme.onSurface
+    }
+    // A sum typed with the calculator keys, above its result: "1,200 + 45 × 2 =".
+    AnimatedVisibility(sum.isNotEmpty(), enter = fadeIn(tween(140)) + expandVertically(), exit = fadeOut(tween(100)) + shrinkVertically()) {
+        Text(
+            "$sum =",
+            style = MaterialTheme.typography.titleMedium,
+            color = Mnyboxd.colors.muted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.gutter)
+                .padding(top = Space.xs)
+                .semantics { contentDescription = "Sum: " + sum.replace("×", "times").replace("÷", "divided by").replace("−", "minus").replace("+", "plus") },
+        )
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = if (compact) Space.xs else Space.sm), contentAlignment = Alignment.Center) {
         // Shrink the type for long amounts so nothing is ever clipped.
@@ -895,10 +918,59 @@ private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, c
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Keypad(keyHeight: androidx.compose.ui.unit.Dp, onDigit: (Char) -> Unit, onDecimal: () -> Unit, onBackspace: () -> Unit, onClear: () -> Unit) {
+private fun Keypad(
+    keyHeight: androidx.compose.ui.unit.Dp,
+    onDigit: (Char) -> Unit,
+    onDecimal: () -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    calculator: Boolean = false,
+    onOperator: (Char) -> Unit = {},
+    onEquals: () -> Unit = {},
+    canEquals: Boolean = false,
+) {
     val haptics = LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            // The calculator row: lighter and shorter than the digits, so the digits stay the main thing.
+            if (calculator) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    listOf('/', '*', '-', '+', '=').forEach { k ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val isEquals = k == '='
+                        val enabled = !isEquals || canEquals
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(keyHeight * 0.74f)
+                                .pressScale(interaction, 0.92f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isEquals && canEquals) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Mnyboxd.colors.card.copy(alpha = 0.6f))
+                                .combinedClickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    enabled = enabled,
+                                    role = Role.Button,
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+                                    if (isEquals) onEquals() else onOperator(k)
+                                }
+                                .semantics { contentDescription = if (isEquals) "Equals" else io.github.sharveshar.mnyboxd.core.money.Calculator.spoken(k) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (isEquals) "=" else io.github.sharveshar.mnyboxd.core.money.Calculator.symbol(k),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = when {
+                                    isEquals && canEquals -> MaterialTheme.colorScheme.primary
+                                    isEquals -> Mnyboxd.colors.muted.copy(alpha = 0.5f)
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             listOf(listOf('1', '2', '3'), listOf('4', '5', '6'), listOf('7', '8', '9'), listOf('.', '0', '<')).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     row.forEach { k ->

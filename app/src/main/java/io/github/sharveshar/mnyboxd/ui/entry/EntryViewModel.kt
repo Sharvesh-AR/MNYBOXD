@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.core.money.AmountInput
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
@@ -82,6 +83,8 @@ data class EntryUiState(
     val refundLimitPaise: Long? = null,
     val refundOfLabel: String? = null,
     val loadFailed: Boolean = false,
+    /** Optional features that are switched on (Settings → Features). */
+    val features: Set<Feature> = Feature.entries.filter { it.default }.toSet(),
 ) {
     val isEdit get() = form.editId != null
     val isRefund get() = form.type == TransactionType.REFUND && form.refundOf != null
@@ -138,10 +141,11 @@ class EntryViewModel(
         // Recently used order is read once per Quick Add: saving must not reshuffle the chips
         // behind the confirmation. The next Quick Add picks up the new order.
         combine(categoriesFlow, repos.categories.observeRecentlyUsed(TransactionType.EXPENSE).take(1), repos.categories.observeRecentlyUsed(TransactionType.INCOME).take(1)) { c, re, ri -> Triple(c, re, ri) },
-        combine(errors, saving, refundInfo, loadFailed) { e, s, r, l -> listOf(e, s, r, l) },
+        combine(errors, saving, refundInfo, loadFailed, prefs.preferences) { e, s, r, l, p -> listOf(e, s, r, l, Feature.entries.filter(p::has).toSet()) },
     ) { f, accountRows, (cats, recentExpense, recentIncome), misc ->
         @Suppress("UNCHECKED_CAST") val errs = misc[0] as List<ValidationError>
         @Suppress("UNCHECKED_CAST") val refund = misc[2] as Pair<Long?, String?>
+        @Suppress("UNCHECKED_CAST") val features = misc[4] as Set<Feature>
         val allAccounts = AccountUi.from(accountRows)
         val visibleAccounts = allAccounts.filter { !it.archived || it.id == f.accountId || it.id == f.toAccountId }
         val kind = if (f.type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
@@ -159,6 +163,7 @@ class EntryViewModel(
             refundLimitPaise = refund.first,
             refundOfLabel = refund.second,
             loadFailed = misc[3] as Boolean,
+            features = features,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntryUiState(form = form.value))
 
@@ -295,6 +300,10 @@ class EntryViewModel(
     fun decimal() = update(form.value.copy(amountText = form.value.amount.appendDecimal().text))
     fun backspace() = update(form.value.copy(amountText = form.value.amount.backspace().text))
     fun clearAmount() = update(form.value.copy(amountText = ""))
+    /** Calculator keys: '+', '-', '*' or '/'. */
+    fun operator(op: Char) = update(form.value.copy(amountText = form.value.amount.appendOperator(op).text))
+    /** "=": the sum becomes its result. */
+    fun equalsKey() = update(form.value.copy(amountText = form.value.amount.equals().text))
 
     fun setType(type: TransactionType) {
         if (type == TransactionType.REFUND || form.value.refundOf != null) return

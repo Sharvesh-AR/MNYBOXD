@@ -94,42 +94,108 @@ object Money {
 }
 
 /**
- * Immutable keypad buffer for the Quick Add amount display.
- * Enforces at most [Money.MAX_INTEGER_DIGITS] integer digits and 2 decimals at entry time.
+ * Immutable keypad buffer for the Quick Add amount display, and its calculator.
+ *
+ * [text] is either a plain amount ("120.5") or a sum typed with the calculator keys
+ * ("120+45*2-10/4", ASCII operators). Each number in it is limited at entry time to
+ * [Money.MAX_INTEGER_DIGITS] integer digits and 2 decimals. [paise] is the result, worked out
+ * exactly (no floating point) with × and ÷ before + and −, rounded to the paisa; a sum that ends
+ * in an operator is worked out without it. A result of zero or less, a division by zero, or one
+ * past [Money.MAX_PAISE] gives null, which the form reports as an invalid amount.
  */
 data class AmountInput(val text: String = "") {
-    val paise: Long? get() = if (text.isEmpty()) null else Money.parseRupees(text)
+    val paise: Long? get() = when {
+        text.isEmpty() -> null
+        isSum -> Calculator.evaluate(text)
+        else -> Money.parseRupees(text)
+    }
     val isValid: Boolean get() = Money.isValidAmount(paise)
+
+    /** Whether [text] is a sum (it has an operator), rather than a plain amount. */
+    val isSum: Boolean get() = text.any { it in Calculator.OPERATORS }
+
+    /** The number being typed: everything after the last operator. */
+    private val current: String get() = text.substring(text.indexOfLast { it in Calculator.OPERATORS } + 1)
+    private val head: String get() = text.dropLast(current.length)
 
     fun appendDigit(d: Char): AmountInput {
         require(d in '0'..'9')
-        val dot = text.indexOf('.')
+        val n = current
+        if (head.count { it in Calculator.OPERATORS } >= Calculator.MAX_TERMS && n.isEmpty()) return this
+        val dot = n.indexOf('.')
         if (dot >= 0) {
-            if (text.length - dot - 1 >= 2) return this
+            if (n.length - dot - 1 >= 2) return this
             return copy(text = text + d)
         }
-        if (text == "0") return copy(text = d.toString())
-        if (text.length >= Money.MAX_INTEGER_DIGITS) return this
+        if (n == "0") return copy(text = head + d)
+        if (n.length >= Money.MAX_INTEGER_DIGITS) return this
         return copy(text = text + d)
     }
 
     fun appendDecimal(): AmountInput = when {
-        text.contains('.') -> this
-        text.isEmpty() -> copy(text = "0.")
+        current.contains('.') -> this
+        current.isEmpty() -> copy(text = text + "0.")
         else -> copy(text = "$text.")
+    }
+
+    /**
+     * Adds a calculator operator (+ − × ÷ as '+', '-', '*', '/'). Typed after another operator it
+     * replaces it; with nothing typed yet it does nothing; a dangling decimal point goes.
+     */
+    fun appendOperator(op: Char): AmountInput {
+        require(op in Calculator.OPERATORS)
+        if (text.isEmpty()) return this
+        val trimmed = text.removeSuffix(".")
+        val last = trimmed.lastOrNull() ?: return copy(text = "")
+        if (last in Calculator.OPERATORS) return copy(text = trimmed.dropLast(1) + op)
+        if (trimmed.count { it in Calculator.OPERATORS } >= Calculator.MAX_TERMS) return copy(text = trimmed)
+        return copy(text = trimmed + op)
+    }
+
+    /** "=": the sum becomes its result, ready to save or to keep adding to. Unchanged if it has none. */
+    fun equals(): AmountInput {
+        if (!isSum) return this
+        val result = paise ?: return this
+        return fromPaise(result)
     }
 
     fun backspace(): AmountInput = copy(text = text.dropLast(1))
 
     fun clear(): AmountInput = AmountInput()
 
-    /** Text for display with Indian grouping applied to the integer part. */
+    /**
+     * Text for the big amount, with Indian grouping: what was typed, or for a sum its result so
+     * far (or "0" while it has none).
+     */
     fun display(): String {
         if (text.isEmpty()) return "0"
-        val dot = text.indexOf('.')
-        val intPart = if (dot >= 0) text.substring(0, dot) else text
+        if (isSum) return paise?.let { Money.format(it, symbol = false) } ?: "0"
+        return group(text)
+    }
+
+    /** The sum as typed, for the line above the result: "1,200 + 45 × 2". Empty for a plain amount. */
+    fun sumDisplay(): String {
+        if (!isSum) return ""
+        val sb = StringBuilder()
+        var number = StringBuilder()
+        fun flush() { if (number.isNotEmpty()) sb.append(group(number.toString())); number = StringBuilder() }
+        for (c in text) {
+            if (c in Calculator.OPERATORS) {
+                flush()
+                sb.append(' ').append(Calculator.symbol(c)).append(' ')
+            } else {
+                number.append(c)
+            }
+        }
+        flush()
+        return sb.toString().trimEnd()
+    }
+
+    private fun group(n: String): String {
+        val dot = n.indexOf('.')
+        val intPart = if (dot >= 0) n.substring(0, dot) else n
         val grouped = Money.groupIndian(intPart.ifEmpty { "0" })
-        return if (dot >= 0) grouped + text.substring(dot) else grouped
+        return if (dot >= 0) grouped + n.substring(dot) else grouped
     }
 
     companion object {
@@ -145,5 +211,75 @@ data class AmountInput(val text: String = "") {
                 },
             )
         }
+    }
+}
+
+/** The Quick Add calculator: exact decimal arithmetic on rupee amounts. */
+object Calculator {
+    const val OPERATORS = "+-*/"
+    /** The most operators one sum can have: plenty for a shopping list, and a bound on the work. */
+    const val MAX_TERMS = 40
+
+    fun symbol(op: Char): String = when (op) {
+        '+' -> "+"
+        '-' -> "−"
+        '*' -> "×"
+        '/' -> "÷"
+        else -> op.toString()
+    }
+
+    fun spoken(op: Char): String = when (op) {
+        '+' -> "plus"
+        '-' -> "minus"
+        '*' -> "times"
+        '/' -> "divided by"
+        else -> op.toString()
+    }
+
+    /**
+     * Works out [expression] ("120+45*2", operators from [OPERATORS], numbers as typed in Quick Add)
+     * to paise: × and ÷ first, then + and − from left to right. A trailing operator is ignored.
+     * Null when it's malformed, divides by zero, comes to zero or less, or is over [Money.MAX_PAISE].
+     */
+    fun evaluate(expression: String): Long? {
+        val e = expression.trimEnd { it in OPERATORS }
+        if (e.isEmpty() || e.first() in OPERATORS) return null
+        val numbers = ArrayList<java.math.BigDecimal>()
+        val ops = ArrayList<Char>()
+        var start = 0
+        for (i in e.indices) {
+            if (e[i] in OPERATORS) {
+                numbers += number(e.substring(start, i)) ?: return null
+                ops += e[i]
+                start = i + 1
+            }
+        }
+        numbers += number(e.substring(start)) ?: return null
+        // × and ÷ bind tighter: fold them into the term they belong to.
+        val terms = ArrayList<java.math.BigDecimal>()
+        val signs = ArrayList<Char>()
+        var term = numbers[0]
+        for (i in ops.indices) {
+            val next = numbers[i + 1]
+            when (ops[i]) {
+                '*' -> term = term.multiply(next)
+                '/' -> {
+                    if (next.signum() == 0) return null
+                    term = term.divide(next, 10, java.math.RoundingMode.HALF_UP)
+                }
+                else -> { terms += term; signs += ops[i]; term = next }
+            }
+        }
+        terms += term
+        var total = terms[0]
+        for (i in signs.indices) total = if (signs[i] == '+') total.add(terms[i + 1]) else total.subtract(terms[i + 1])
+        val paise = total.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP)
+        if (paise.signum() <= 0 || paise > java.math.BigDecimal.valueOf(Money.MAX_PAISE)) return null
+        return paise.longValueExact()
+    }
+
+    private fun number(s: String): java.math.BigDecimal? {
+        if (!Regex("""^\d+(\.\d{0,2})?$""").matches(s)) return null
+        return java.math.BigDecimal(s.removeSuffix("."))
     }
 }

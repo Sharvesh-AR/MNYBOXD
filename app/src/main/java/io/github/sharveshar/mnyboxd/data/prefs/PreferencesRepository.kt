@@ -90,7 +90,19 @@ data class UserPreferences(
     val cardPopupShownDay: String? = null,
     /** Show the credit cards summary on Home. */
     val cardsOnHome: Boolean = true,
-)
+    /** Which optional features are on (Settings → Features); missing ones use [Feature.default]. */
+    val features: Map<Feature, Boolean> = emptyMap(),
+    /** App lock: a PIN (stored only as a salted PBKDF2 hash, see AppLock) and, optionally, fingerprint or face. */
+    val appLockPin: String? = null,
+    val appLockBiometric: Boolean = true,
+    /** Lock again once MNYBOXD has been in the background this many seconds (0 = straight away). */
+    val appLockAfterSeconds: Int = 0,
+    /** The month ("2026-11") the last monthly recap notification was about. */
+    val recapNotifiedMonth: String? = null,
+) {
+    fun has(feature: Feature): Boolean = features[feature] ?: feature.default
+    val appLockOn: Boolean get() = appLockPin != null
+}
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = StableNames.PREFERENCES_FILE)
 
@@ -140,6 +152,11 @@ class PreferencesRepository(private val context: Context) {
         val cardPopupDays = intPreferencesKey("card_popup_days")
         val cardPopupShownDay = stringPreferencesKey("card_popup_shown_day")
         val cardsOnHome = booleanPreferencesKey("cards_on_home")
+        val features = Feature.entries.associateWith { booleanPreferencesKey("feature_${it.key}") }
+        val appLockPin = stringPreferencesKey("app_lock_pin")
+        val appLockBiometric = booleanPreferencesKey("app_lock_biometric")
+        val appLockAfter = intPreferencesKey("app_lock_after_seconds")
+        val recapNotifiedMonth = stringPreferencesKey("recap_notified_month")
     }
 
     /** "0,1,3" → {0, 1, 3}, keeping only the offered choices; "" is no days-before reminders. */
@@ -188,6 +205,11 @@ class PreferencesRepository(private val context: Context) {
                 cardPopupDays = p[Keys.cardPopupDays]?.takeIf { it in CardRules.POPUP_DAY_CHOICES } ?: CardRules.DEFAULT_POPUP_DAYS,
                 cardPopupShownDay = p[Keys.cardPopupShownDay],
                 cardsOnHome = p[Keys.cardsOnHome] ?: true,
+                features = Keys.features.mapNotNull { (f, key) -> p[key]?.let { f to it } }.toMap(),
+                appLockPin = p[Keys.appLockPin],
+                appLockBiometric = p[Keys.appLockBiometric] ?: true,
+                appLockAfterSeconds = p[Keys.appLockAfter]?.takeIf { it >= 0 } ?: 0,
+                recapNotifiedMonth = p[Keys.recapNotifiedMonth],
             )
         }
 
@@ -242,6 +264,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCardPopupDays(days: Int) = context.dataStore.edit { it[Keys.cardPopupDays] = days }
     suspend fun setCardPopupShownDay(day: String) = context.dataStore.edit { it[Keys.cardPopupShownDay] = day }
     suspend fun setCardsOnHome(on: Boolean) = context.dataStore.edit { it[Keys.cardsOnHome] = on }
+    suspend fun setFeature(feature: Feature, on: Boolean) = context.dataStore.edit { it[Keys.features.getValue(feature)] = on }
+    /** [pinHash] from AppLock.hash; null switches the lock off. */
+    suspend fun setAppLockPin(pinHash: String?) = context.dataStore.edit { if (pinHash != null) it[Keys.appLockPin] = pinHash else it.remove(Keys.appLockPin) }
+    suspend fun setAppLockBiometric(on: Boolean) = context.dataStore.edit { it[Keys.appLockBiometric] = on }
+    suspend fun setAppLockAfter(seconds: Int) = context.dataStore.edit { it[Keys.appLockAfter] = seconds.coerceAtLeast(0) }
+    suspend fun setRecapNotified(month: String) = context.dataStore.edit { it[Keys.recapNotifiedMonth] = month }
     suspend fun setTourPending(pending: Boolean) = context.dataStore.edit { it[Keys.tourPending] = pending }
 
     /** Saves the dock's tab order, normalised so every tab is stored exactly once. */
