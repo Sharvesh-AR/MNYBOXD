@@ -26,7 +26,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -52,6 +51,9 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +72,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class UiTest {
     @get:Rule(order = 0) val watchdog = HangWatchdog(2.minutes)
-    @get:Rule(order = 1) val compose = createComposeRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var db: MnyboxdDatabase
     private lateinit var container: AppContainer
@@ -83,7 +85,14 @@ class UiTest {
         runBlocking { container.preferences.setOnboardingDone() }
     }
 
-    @After fun tearDown() = db.close()
+    /**
+     * The screen goes first: destroying the activity clears its view models, so nothing is still
+     * reading the database when it closes (a screen that had just opened could otherwise fail the test).
+     */
+    @After fun tearDown() {
+        runCatching { compose.activityRule.scenario.moveToState(Lifecycle.State.DESTROYED) }
+        db.close()
+    }
 
     /**
      * Room emits on background executors that waitForIdle() doesn't track, so wait for content explicitly.

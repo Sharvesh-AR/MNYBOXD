@@ -104,7 +104,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 | | |
 |---|---|
 | **Stays on your phone** | Everything is in an encrypted database (SQLCipher, with its key protected by Android Keystore). |
-| **Works offline** | It goes online for one thing: its own updates on GitHub, at most once a day when you open it. Nothing about you or your money is sent, and you can switch the daily check off. |
+| **Works offline** | It goes online for one thing: its own updates on GitHub, when you open it (at most every 15 minutes) and every few hours in the background, so it can notify you of a new version. Nothing about you or your money is sent, and you can switch the check off. |
 | **Asks for nothing** | No sign-up, no bank login, no SMS access. It never wants PINs, OTPs or card numbers. |
 | **Yours to take** | Password-protected backups you save wherever you like, and CSV export for spreadsheets. |
 | **Yours to hide or erase** | *Hide app contents* blocks screenshots and blurs recent apps. *Reset MNYBOXD* deletes everything after two confirmations. |

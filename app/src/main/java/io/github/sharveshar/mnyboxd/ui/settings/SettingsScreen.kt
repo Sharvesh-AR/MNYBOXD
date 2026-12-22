@@ -292,7 +292,7 @@ fun SettingsScreen(
                 SwitchRow(
                     Icons.Rounded.NewReleases,
                     "Tell me about updates",
-                    "Looks on GitHub once a day when you open MNYBOXD",
+                    "A pop-up when you open MNYBOXD and a notification when it's closed. Looks only on GitHub",
                     checked = prefs.autoUpdateCheck,
                 ) { viewModel.setAutoUpdateCheck(it) }
                 Spacer(Modifier.height(Space.xxxl))

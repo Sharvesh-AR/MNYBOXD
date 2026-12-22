@@ -62,13 +62,18 @@ data class UserPreferences(
     val tourPending: Boolean = false,
     /** Print a bill after adding an expense, income or refund. On unless switched off. */
     val billsEnabled: Boolean = true,
-    /** Look for a new version once a day when MNYBOXD is opened. On unless switched off. */
+    /**
+     * Look for a new version each time MNYBOXD is opened (at most every 15 minutes), and every few
+     * hours in the background to send the "Update MNYBOXD" notification. On unless switched off.
+     */
     val autoUpdateCheck: Boolean = true,
     /** When a check for updates last got an answer (epoch millis). */
     val updateCheckedAt: Long? = null,
     /** The version the update pop-up last showed, and when (epoch millis). */
     val updateOfferedVersion: String? = null,
     val updateOfferedAt: Long? = null,
+    /** The newest version the "Update MNYBOXD" notification has been sent for (once per version). */
+    val updateNotifiedVersion: String? = null,
     /**
      * Credit card tools: bills, due dates, reminders and the Credit cards page. Off until the user
      * turns it on; cards stay ordinary accounts either way.
@@ -123,6 +128,7 @@ class PreferencesRepository(private val context: Context) {
         val updateCheckedAt = longPreferencesKey("update_checked_at")
         val updateOfferedVersion = stringPreferencesKey("update_offered_version")
         val updateOfferedAt = longPreferencesKey("update_offered_at")
+        val updateNotifiedVersion = stringPreferencesKey("update_notified_version")
         val cardsEnabled = booleanPreferencesKey("cards_enabled")
         val cardDays = stringPreferencesKey("card_reminder_days")
         val cardOnStatement = booleanPreferencesKey("card_statement_alert")
@@ -165,6 +171,7 @@ class PreferencesRepository(private val context: Context) {
                 updateCheckedAt = p[Keys.updateCheckedAt],
                 updateOfferedVersion = p[Keys.updateOfferedVersion],
                 updateOfferedAt = p[Keys.updateOfferedAt],
+                updateNotifiedVersion = p[Keys.updateNotifiedVersion],
                 cardsEnabled = p[Keys.cardsEnabled] ?: false,
                 cardAlerts = CardAlertSettings(
                     daysBefore = parseDays(p[Keys.cardDays]),
@@ -212,6 +219,7 @@ class PreferencesRepository(private val context: Context) {
         it[Keys.updateOfferedVersion] = version
         it[Keys.updateOfferedAt] = at
     }
+    suspend fun setUpdateNotified(version: String) = context.dataStore.edit { it[Keys.updateNotifiedVersion] = version }
     suspend fun setAutoUpdateCheck(enabled: Boolean) = context.dataStore.edit { it[Keys.autoUpdateCheck] = enabled }
     suspend fun setCheckInEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.checkInEnabled] = enabled }
     suspend fun setCheckInHandledDay(day: String) = context.dataStore.edit { it[Keys.checkInHandledDay] = day }

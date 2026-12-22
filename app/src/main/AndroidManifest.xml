@@ -252,6 +252,18 @@
             </intent-filter>
         </receiver>
 
+        <!--
+          The "Update MNYBOXD" notification: an inexact, non-waking alarm every few hours looks on
+          GitHub (INTERNET, already used by the updater) and set again after a restart or an update.
+          Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".update.UpdateCheckReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Midnight refresh for widgets (inexact alarm, no permission). Only MNYBOXD sends it. -->
         <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false" />
 

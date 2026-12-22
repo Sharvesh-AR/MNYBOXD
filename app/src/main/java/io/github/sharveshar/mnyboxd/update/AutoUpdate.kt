@@ -16,9 +16,15 @@ object AutoUpdate {
     /** After a version has been shown once, it waits this many days before coming up again. */
     const val REMIND_AFTER_DAYS = 3L
 
-    /** One check a day: true unless one has already succeeded [today]. */
-    fun isCheckDue(today: LocalDate, zone: ZoneId, checkedAt: Long?): Boolean =
-        checkedAt == null || day(checkedAt, zone) != today
+    /**
+     * MNYBOXD looks each time it's opened (Home shown), but asks GitHub at most once in this many
+     * minutes, so going back and forth between screens doesn't send a request each time.
+     */
+    const val CHECK_EVERY_MINUTES = 15L
+
+    /** True unless a check succeeded in the last [CHECK_EVERY_MINUTES] minutes. A clock set back never blocks it. */
+    fun isCheckDue(now: Long, checkedAt: Long?): Boolean =
+        checkedAt == null || checkedAt > now || now - checkedAt >= CHECK_EVERY_MINUTES * 60_000L
 
     /**
      * True when [version] may be shown on [today]: it's newer than [installed], and either it hasn't

@@ -55,10 +55,11 @@ import java.time.ZoneId
 /**
  * What Home may ask, at most one thing per app session, a moment after Home settles and never
  * while Quick Add is open ([active] false): first, once ever, Android 13+'s notification
- * permission for Expense Check-in; then, once a day, credit card bills that are overdue or due soon
- * (credit card tools and the pop-up on); then a new version of MNYBOXD, if the daily check finds one; then
+ * permission for Expense Check-in; then a new version of MNYBOXD, looked for each time Home opens (at most
+ * every 15 minutes), shown as soon as it's found; then, once a day, credit card bills that are overdue or due
+ * soon (credit card tools and the pop-up on); then
  * the Data Safety reminder when it's due. A new version may also come up later in a long session,
- * when the user returns to Home on another day.
+ * when the user comes back to Home.
  */
 @Composable
 fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardId: Long, amountPaise: Long) -> Unit = { _, _ -> }) {
@@ -86,7 +87,7 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardI
         val now = System.currentTimeMillis()
         container.preferences.startDataSafetyClock(now)
 
-        val askNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && prefs.checkInEnabled && !prefs.notificationPermissionAsked &&
+        val askNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (prefs.checkInEnabled || prefs.autoUpdateCheck) && !prefs.notificationPermissionAsked &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         if (askNotifications) {
             if (!DataSafety.claimSession()) return@LaunchedEffect
@@ -95,6 +96,17 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardI
             runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
             return@LaunchedEffect
         }
+
+        // A new version comes first, every time Home is opened (GitHub is asked at most every 15 minutes).
+        val release = container.updater.findOffer()
+        if (release != null && !update) {
+            DataSafety.claimSession()
+            // Counted as shown straight away: Remind me later, Back or a tap outside all wait the full interval.
+            update = true
+            container.preferences.setUpdateOffered(release.version)
+            return@LaunchedEffect
+        }
+        if (update) return@LaunchedEffect
 
         // Back from Android's permission question: that was today's ask.
         if (askedOn == LocalDate.now()) return@LaunchedEffect
@@ -114,15 +126,6 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardI
             }
         }
 
-        val release = container.updater.findOffer()
-        if (release != null) {
-            DataSafety.claimSession()
-            // Counted as shown straight away: Remind me later, Back or a tap outside all wait the full interval.
-            update = true
-            container.preferences.setUpdateOffered(release.version)
-            return@LaunchedEffect
-        }
-
         if (container.databaseManager.state.value !is DatabaseState.Ready) return@LaunchedEffect
         val transactions = container.repositories.transactions
         val zone = ZoneId.systemDefault()
@@ -140,6 +143,16 @@ fun HomeReminders(active: Boolean, onExportBackup: () -> Unit, onPayCard: (cardI
             container.preferences.setDataSafetyShownAt(now)
             safety = true
         }
+    }
+
+    // A check that finished after Home stopped waiting (a slow connection): the pop-up opens as soon as it's in.
+    LaunchedEffect(active && resumed, found.release?.version, found.step) {
+        if (!active || !resumed || update || safety || cardBills.isNotEmpty() || found.release == null) return@LaunchedEffect
+        val release = container.updater.findOffer() ?: return@LaunchedEffect
+        if (update || safety || cardBills.isNotEmpty()) return@LaunchedEffect
+        DataSafety.claimSession()
+        update = true
+        container.preferences.setUpdateOffered(release.version)
     }
 
     // (The release is gone if Android restarted the app behind the pop-up; Home's arrow is still there.)
