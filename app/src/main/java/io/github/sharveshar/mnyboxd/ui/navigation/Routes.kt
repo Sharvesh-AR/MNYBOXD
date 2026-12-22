@@ -66,6 +66,9 @@ import kotlinx.serialization.Serializable
 /** Settings → Features: the optional features' switches. */
 @Serializable object FeaturesRoute
 
+/** Settings → Import from CSV. */
+@Serializable object CsvImportRoute
+
 /** Settings → Credit cards: reminders, warnings and what shows where. */
 @Serializable object CardSettingsRoute
 

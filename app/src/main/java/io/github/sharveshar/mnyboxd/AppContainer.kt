@@ -51,6 +51,7 @@ class Repositories(db: MnyboxdDatabase) {
     val trips = io.github.sharveshar.mnyboxd.data.repo.TripRepository(db)
     val attachments = io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository(db)
     val splits = io.github.sharveshar.mnyboxd.data.repo.SplitRepository(db)
+    val csvImport = io.github.sharveshar.mnyboxd.data.repo.CsvImportRepository(db)
     val backup = BackupRepository(db)
 }
 

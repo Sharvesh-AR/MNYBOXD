@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -129,6 +130,7 @@ fun SettingsScreen(
     onCards: () -> Unit = {},
     onAppLock: () -> Unit = {},
     onFeatures: () -> Unit = {},
+    onImportCsv: () -> Unit = {},
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val flow by viewModel.flow.collectAsStateWithLifecycle()
@@ -283,6 +285,7 @@ fun SettingsScreen(
                 SettingRow(Icons.Rounded.Download, "Export backup", "Encrypted, password-protected file you save where you choose", Modifier.originAnchor(exportAnchor)) { popup = SettingsPopup.EXPORT_PASSWORD }
                 SettingRow(Icons.Rounded.Restore, "Import backup", "Restore a MNYBOXD backup file. Replaces everything here after you confirm", Modifier.originAnchor(importAnchor)) { popup = SettingsPopup.IMPORT_PASSWORD }
                 SettingRow(Icons.Rounded.TableChart, "Export as CSV", "Unencrypted spreadsheet of all transactions", Modifier.originAnchor(csvAnchor)) { popup = SettingsPopup.CSV_WARNING }
+                SettingRow(Icons.Rounded.UploadFile, "Import from CSV", "Add transactions from a bank statement or another app", chevron = true, onClick = onImportCsv)
                 SettingRow(
                     Icons.Rounded.DeleteForever,
                     "Reset MNYBOXD",

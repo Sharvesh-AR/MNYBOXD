@@ -591,10 +591,17 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onCards = { nav.navigate(CardSettingsRoute) },
                                 onAppLock = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute) },
                                 onFeatures = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute) },
+                                onImportCsv = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.CsvImportRoute) },
                             )
                         }
                         composable<io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute> {
                             io.github.sharveshar.mnyboxd.ui.lock.AppLockSettingsScreen(container, onBack = { nav.popBackStack() })
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.CsvImportRoute> {
+                            io.github.sharveshar.mnyboxd.ui.settings.CsvImportScreen(
+                                mnyboxdViewModel { c, _ -> io.github.sharveshar.mnyboxd.ui.settings.CsvImportViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                            )
                         }
                         composable<io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute> {
                             io.github.sharveshar.mnyboxd.ui.settings.FeaturesScreen(container.preferences, onBack = { nav.popBackStack() })
