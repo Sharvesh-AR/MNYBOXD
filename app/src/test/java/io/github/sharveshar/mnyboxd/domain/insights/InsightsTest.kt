@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import org.junit.Assert.assertEquals
@@ -87,6 +88,15 @@ class InsightsTest {
         assertEquals(1_000L, Insights.dailyAverage(31_000, YearMonth.of(2026, 10), today))
         assertEquals(0L, Insights.dailyAverage(31_000, YearMonth.of(2026, 12), today))
         assertEquals(143L, Insights.dailyAverage(1_000, YearMonth.of(2026, 11), today)) // 142.86 → 143
+    }
+
+    @Test fun `the daily average of any days leaves out the ones still to come`() {
+        val today = LocalDate.of(2026, 12, 24)
+        fun average(from: String, to: String) = Insights.dailyAverage(1_000, DateSpan(LocalDate.parse(from), LocalDate.parse(to)), today)
+        assertEquals(100L, average("2026-12-01", "2026-12-10"))
+        assertEquals(1_000L, average("2026-12-24", "2026-12-24"))
+        assertEquals("only the 23rd and 24th have been", 500L, average("2026-12-23", "2026-12-31"))
+        assertEquals(0L, average("2026-12-25", "2026-12-31"))
     }
 
     @Test fun `percent change`() {

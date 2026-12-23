@@ -7,6 +7,19 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import io.github.sharveshar.mnyboxd.domain.insights.PlacesReport
 import io.github.sharveshar.mnyboxd.domain.insights.Places
+import io.github.sharveshar.mnyboxd.domain.insights.PlaceMonth
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.domain.insights.SpendRecord
+import io.github.sharveshar.mnyboxd.ui.components.DateSpanPopup
+import io.github.sharveshar.mnyboxd.ui.components.SelectChip
+import io.github.sharveshar.mnyboxd.ui.components.StaggerState
+import io.github.sharveshar.mnyboxd.ui.components.originAnchor
+import io.github.sharveshar.mnyboxd.ui.components.rememberOriginAnchor
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,6 +81,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -102,19 +117,54 @@ data class InsightsUiState(
     val change: Int? get() = Insights.percentChange(spent, previousSpent)
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+/** What any run of days comes to: the parts of Insights that don't need a whole month. */
+@Immutable
+data class SpanInsights(
+    val span: DateSpan,
+    /** "1–24 Dec" */
+    val label: String,
+    val spent: Long,
+    val income: Long,
+    val dailyAverage: Long,
+    val categories: List<Pair<CategoryUi?, Long>>,
+    val channels: List<Pair<PaymentChannel?, Long>>,
+    val names: Map<Long, CategoryUi>,
+    val hasData: Boolean,
+) {
+    companion object {
+        /** [records] are those of [span] and no others. */
+        fun of(span: DateSpan, today: LocalDate, records: List<SpendRecord>, categories: List<CategoryUi>): SpanInsights {
+            val names = categories.associateBy { it.id }
+            val spent = Insights.netSpend(records)
+            return SpanInsights(
+                span = span,
+                label = Formats.span(span, today),
+                spent = spent,
+                income = Insights.income(records),
+                dailyAverage = Insights.dailyAverage(spent, span, today),
+                categories = Insights.byCategory(records).map { (id, v) -> id?.let(names::get) to v },
+                channels = Insights.byChannel(records),
+                names = names,
+                hasData = records.isNotEmpty(),
+            )
+        }
+    }
+}
+
 /** A month for Insights to open on, from outside (the monthly recap notification). */
 object InsightsRequest {
     val month = kotlinx.coroutines.flow.MutableStateFlow<YearMonth?>(null)
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandle) : ViewModel() {
     private val monthFlow = handle.getStateFlow("month", YearMonth.now().toString())
+    private val spanFlow = handle.getStateFlow<String?>("span", null)
 
     init {
         // The monthly recap notification asks for last month.
         viewModelScope.launch {
-            InsightsRequest.month.collect { m -> if (m != null) { handle["month"] = m.toString(); InsightsRequest.month.value = null } }
+            InsightsRequest.month.collect { m -> if (m != null) { handle["month"] = m.toString(); setSpan(null); InsightsRequest.month.value = null } }
         }
     }
 
@@ -175,23 +225,68 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
         Places.report(book, YearMonth.parse(m), today, ZoneId.systemDefault())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The days picked with "Choose dates". They take the place of the month, which is kept for later; null shows it. */
+    val picked: StateFlow<DateSpan?> = spanFlow.map(DateSpan::parse).stateIn(viewModelScope, SharingStarted.Eagerly, DateSpan.parse(spanFlow.value))
+
+    /** What the days [picked] come to. */
+    val span: StateFlow<SpanInsights?> = combine(picked, Today.date) { s, today -> s to today }.flatMapLatest { (s, today) ->
+        if (s == null) flowOf(null)
+        else combine(repos.transactions.observeSpendRecords(TimeRange.span(s, ZoneId.systemDefault())), repos.categories.observeAll()) { records, cats ->
+            SpanInsights.of(s, today, records, cats.map(CategoryUi::from))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Where the money went in the days [picked]. Apart from [span], so it isn't worked out while Top places is off. */
+    val spanPlaces: StateFlow<List<PlaceMonth>> = combine(picked, repos.transactions.observePlaces()) { s, book ->
+        if (s == null) emptyList() else Places.within(book, TimeRange.span(s, ZoneId.systemDefault()))
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setSpan(span: DateSpan?) { handle["span"] = span?.encode() }
+
     fun previousMonth() { handle["month"] = YearMonth.parse(monthFlow.value).minusMonths(1).toString() }
     fun nextMonth() { handle["month"] = YearMonth.parse(monthFlow.value).plusMonths(1).toString() }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null, onPlaces: ((YearMonth) -> Unit)? = null, onPlace: (String, YearMonth) -> Unit = { _, _ -> }) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     // Not collected, so not worked out, while Top places is switched off.
     val places = if (onPlaces != null) viewModel.places.collectAsStateWithLifecycle().value else null
+    val picked by viewModel.picked.collectAsStateWithLifecycle()
+    val span by viewModel.span.collectAsStateWithLifecycle()
+    val spanPlaces = if (onPlaces != null) viewModel.spanPlaces.collectAsStateWithLifecycle().value else emptyList()
+    val today by Today.date.collectAsStateWithLifecycle()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val datesAnchor = rememberOriginAnchor()
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
-            Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            // As tall as the month switcher, so nothing moves when it goes.
+            Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Insights", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
-                MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = !state.isCurrentMonth)
+                if (picked == null) MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = !state.isCurrentMonth)
             }
+        }
+        item(key = "dates") {
+            FlowRow(Modifier.padding(horizontal = Space.gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SelectChip(picked != null, picked?.let { Formats.span(it, today) } ?: "Choose dates", { choosing = true }, Modifier.originAnchor(datesAnchor), icon = Icons.Rounded.DateRange)
+                if (picked != null) SelectChip(false, "Back to months", { viewModel.setSpan(null) })
+            }
+        }
+        if (picked != null) {
+            val s = span ?: return@LazyColumn
+            if (!s.hasData) {
+                item(key = "empty") { EmptyState(Icons.Rounded.Insights, "Nothing in these dates", "No spending or income is recorded for ${s.label}. Pick other dates, or go back to months.") }
+                return@LazyColumn
+            }
+            item(key = "span") { SpanRecapCard(s, Modifier.staggered(stagger, 0).padding(horizontal = Space.gutter, vertical = Space.sm)) }
+            breakdown(
+                s.span.encode(), s.categories, s.channels, "Refunds cancelled out the spending in these dates.", stagger,
+                places = if (spanPlaces.isEmpty()) null else { m -> SpanPlacesCard(spanPlaces, s.names, { onPlace(it, YearMonth.from(s.span.to)) }, m) },
+            )
+            return@LazyColumn
         }
         val week = state.week
         val monthRecap = state.monthRecap
@@ -216,34 +311,11 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
             }
         }
         if (state.hasData) {
-            item(key = "cats") {
-                SectionCard(Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter, vertical = Space.sm)) {
-                    Text("By category", style = MaterialTheme.typography.titleMedium)
-                    Text("Tap a slice or a row to focus it", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
-                    Spacer(Modifier.height(Space.lg))
-                    val total = state.categories.sumOf { it.second }
-                    if (total > 0) {
-                        CategoryBreakdown(state.categories, total, state.month)
-                    } else {
-                        Text("Refunds cancelled out this month's spending.", color = Mnyboxd.colors.muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            if (onPlaces != null && places != null && places.rows.isNotEmpty()) {
-                item(key = "places") {
-                    TopPlacesCard(places, state.names, { onPlaces(places.month) }, { onPlace(it, places.month) }, Modifier.staggered(stagger, 3).padding(horizontal = Space.gutter, vertical = Space.sm))
-                }
-            }
-            if (state.channels.isNotEmpty()) {
-                item(key = "channels") {
-                    SectionCard(Modifier.staggered(stagger, 3).padding(horizontal = Space.gutter, vertical = Space.sm)) {
-                        Text("By payment method", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(Space.sm))
-                        val total = state.channels.sumOf { it.second }
-                        state.channels.forEach { (ch, v) -> ProportionRow(ch?.label ?: "Not specified", v, total, MaterialTheme.colorScheme.secondary) }
-                    }
-                }
-            }
+            breakdown(
+                state.month.toString(), state.categories, state.channels, "Refunds cancelled out this month's spending.", stagger,
+                places = if (onPlaces == null || places == null || places.rows.isEmpty()) null
+                else { m -> TopPlacesCard(places, state.names, { onPlaces(places.month) }, { onPlace(it, places.month) }, m) },
+            )
         }
         item(key = "weekly") {
             SectionHeader("Weekly spending", Modifier.padding(horizontal = Space.gutter, vertical = Space.xs))
@@ -263,20 +335,58 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
             }
         }
     }
+    // Opens on the days already picked, or on the month being looked at.
+    DateSpanPopup(choosing, datesAnchor, picked ?: DateSpan.month(state.month), today, { choosing = false }) {
+        viewModel.setSpan(it)
+        choosing = false
+    }
+}
+
+/** By category, Top places and By payment method: the same for a month and for days picked. */
+private fun LazyListScope.breakdown(
+    /** The month or days shown. A category highlighted in one isn't in the next. */
+    period: String,
+    categories: List<Pair<CategoryUi?, Long>>,
+    channels: List<Pair<PaymentChannel?, Long>>,
+    allRefunded: String,
+    stagger: StaggerState,
+    places: (@Composable (Modifier) -> Unit)?,
+) {
+    item(key = "cats") {
+        SectionCard(Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter, vertical = Space.sm)) {
+            Text("By category", style = MaterialTheme.typography.titleMedium)
+            Text("Tap a slice or a row to focus it", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
+            Spacer(Modifier.height(Space.lg))
+            val total = categories.sumOf { it.second }
+            if (total > 0) CategoryBreakdown(categories, total, period)
+            else Text(allRefunded, color = Mnyboxd.colors.muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (places != null) item(key = "places") { places(Modifier.staggered(stagger, 3).padding(horizontal = Space.gutter, vertical = Space.sm)) }
+    if (channels.isNotEmpty()) {
+        item(key = "channels") {
+            SectionCard(Modifier.staggered(stagger, 3).padding(horizontal = Space.gutter, vertical = Space.sm)) {
+                Text("By payment method", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(Space.sm))
+                val total = channels.sumOf { it.second }
+                channels.forEach { (ch, v) -> ProportionRow(ch?.label ?: "Not specified", v, total, MaterialTheme.colorScheme.secondary) }
+            }
+        }
+    }
 }
 
 /**
- * The month's spending by category: a donut whose slices use the theme's validated chart colours
+ * The spending of a month, or of days picked, by category: a donut whose slices use the theme's validated chart colours
  * in order (largest first), so neighbouring slices are always easy to tell apart, and below it
  * every category with the same colour, its amount and share. The largest [CHART_SLOTS]
  * categories get their own colour; the rest share a grey "Everything else" slice.
  */
 @Composable
-private fun CategoryBreakdown(categories: List<Pair<CategoryUi?, Long>>, total: Long, month: YearMonth) {
+private fun CategoryBreakdown(categories: List<Pair<CategoryUi?, Long>>, total: Long, period: String) {
     val colors = Mnyboxd.colors.chartPalette
     val other = Mnyboxd.colors.muted
     val haptics = LocalHapticFeedback.current
-    var focused by rememberSaveable(month.toString()) { mutableStateOf<Int?>(null) }
+    var focused by rememberSaveable(period) { mutableStateOf<Int?>(null) }
     val slots = minOf(colors.size, CHART_SLOTS)
     // Only one leftover category: show it by name rather than as "Everything else".
     val own = if (categories.size == slots + 1) slots + 1 else slots

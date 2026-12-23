@@ -206,6 +206,22 @@ fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<
     }
 }
 
+/** The days picked at a glance: what went out, how much a day, and what came in. */
+@Composable
+fun SpanRecapCard(s: SpanInsights, modifier: Modifier = Modifier) {
+    SectionCard(modifier, padding = Space.xl) {
+        RecapHeader(s.label, if (s.span.days == 1) "1 day" else "${s.span.days} days")
+        Spacer(Modifier.height(Space.md))
+        AnimatedMoney(s.spent.coerceAtLeast(0), MaterialTheme.typography.displaySmall)
+        Text("spent", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
+        Spacer(Modifier.height(Space.lg))
+        FactGrid(listOf(
+            { m -> Fact("Daily average", Money.format(wholeRupees(s.dailyAverage)), null, m) },
+            { m -> Fact("Income", Money.format(s.income), null, m, valueColor = if (s.income > 0) Mnyboxd.colors.positive else MaterialTheme.colorScheme.onSurface) },
+        ))
+    }
+}
+
 /** Share the month as a picture, with or without the amounts. */
 @Composable
 private fun ShareRecapButton(recap: Recap, month: YearMonth, topCategory: String?) {

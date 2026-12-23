@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -50,6 +51,16 @@ class PlacesTest {
     @Test fun `a refund takes away from its place without being a visit`() {
         val got = report(r("Amazon", 1_000), r("Amazon", 400, type = TransactionType.REFUND), r("Shoes", 900), r("Shoes", 900, type = TransactionType.REFUND))
         assertEquals("fully refunded places drop out", listOf(Triple("Amazon", 600L, 1)), got.told())
+    }
+
+    @Test fun `any run of days has its own places, with nothing to compare them with`() {
+        val book = Places.book(listOf(
+            r("Tea", 15, LocalDate.of(2026, 12, 9)), r("Tea", 20, LocalDate.of(2026, 12, 10), hour = 0), r("Swiggy", 300, LocalDate.of(2026, 12, 12), hour = 23),
+            r("Swiggy", 900, LocalDate.of(2026, 12, 13), hour = 0), r("Shoes", 500, LocalDate.of(2026, 12, 11)), r("Shoes", 500, LocalDate.of(2026, 12, 12), type = TransactionType.REFUND),
+        ))
+        val got = Places.within(book, TimeRange.span(DateSpan(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12)), zone))
+        assertEquals(listOf(Triple("Swiggy", 300_00L, 1), Triple("Tea", 20_00L, 1)), got.map { Triple(it.place.name, it.spentPaise, it.times) })
+        assertTrue(got.all { it.beforePaise == 0L })
     }
 
     @Test fun `a running month is compared with the same days, a finished one with the whole month`() {

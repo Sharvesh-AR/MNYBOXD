@@ -24,7 +24,7 @@ data class PlaceRecord(
 /** Somewhere the money goes: every payment whose note names it. [records] are newest first. */
 data class Place(val key: String, val name: String, val categoryId: Long?, val records: List<PlaceRecord>)
 
-/** A place in one month. [beforePaise] is the month before, or the same days of it while the month is running. */
+/** A place in one month, or over any days. [beforePaise] is the month before, or the same days of it while the month is running; 0 with nothing to compare. */
 data class PlaceMonth(val place: Place, val spentPaise: Long, val times: Int, val beforePaise: Long)
 
 data class PlacesReport(
@@ -78,14 +78,18 @@ object Places {
         // A running month is compared with the same days of the one before, not all of it.
         val sameDays = month == YearMonth.from(today) && today.dayOfMonth < previous.lengthOfMonth()
         val before = if (sameDays) TimeRange.days(previous.atDay(1), today.dayOfMonth, zone) else TimeRange.month(previous, zone)
-        val rows = book.places.mapNotNull { p ->
-            val now = p.records.filter { it.occurredAt in range }
-            val spent = net(now)
-            if (spent <= 0) null else PlaceMonth(p, spent, times(now), net(p.records.filter { it.occurredAt in before }).coerceAtLeast(0))
-        }.sortedWith(compareByDescending<PlaceMonth> { it.spentPaise }.thenBy { it.place.key })
         val loose = book.unnoted.filter { it.occurredAt in range }
-        return PlacesReport(month, rows, net(loose).coerceAtLeast(0), times(loose), sameDays)
+        return PlacesReport(month, rows(book, range, before), net(loose).coerceAtLeast(0), times(loose), sameDays)
     }
+
+    /** Where the money went in [range], biggest first, with nothing to compare it with. */
+    fun within(book: PlaceBook, range: TimeRange): List<PlaceMonth> = rows(book, range, before = null)
+
+    private fun rows(book: PlaceBook, range: TimeRange, before: TimeRange?): List<PlaceMonth> = book.places.mapNotNull { p ->
+        val now = p.records.filter { it.occurredAt in range }
+        val spent = net(now)
+        if (spent <= 0) null else PlaceMonth(p, spent, times(now), if (before == null) 0 else net(p.records.filter { it.occurredAt in before }).coerceAtLeast(0))
+    }.sortedWith(compareByDescending<PlaceMonth> { it.spentPaise }.thenBy { it.place.key })
 
     /** The place's spending in each of the [count] months ending with [last], oldest first. */
     fun monthly(place: Place, last: YearMonth, count: Int, zone: ZoneId): List<Pair<YearMonth, Long>> =

@@ -114,6 +114,20 @@ fun TopPlacesCard(report: PlacesReport, names: Map<Long, CategoryUi>, onSeeAll: 
     }
 }
 
+/** The same for days picked. They have no list of their own, so the card itself opens up to every place. */
+@Composable
+fun SpanPlacesCard(rows: List<PlaceMonth>, names: Map<Long, CategoryUi>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    SectionCard(modifier) {
+        Text("Top places", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(Space.sm))
+        (if (all) rows else rows.take(CARD_ROWS)).forEach { PlaceRow(it, names, onOpen) }
+        if (rows.size > CARD_ROWS) {
+            TextButton(onClick = { all = !all }, modifier = Modifier.align(Alignment.End)) { Text(if (all) "Show fewer" else "Show all ${rows.size}") }
+        }
+    }
+}
+
 private const val CARD_ROWS = 5
 
 @Composable

@@ -227,13 +227,12 @@ object Insights {
      * Average daily net spend for [month]. For the current month only elapsed days count;
      * future months return 0. Rounded half-up to the nearest paisa.
      */
-    fun dailyAverage(spentPaise: Long, month: YearMonth, today: LocalDate): Long {
-        val days = when {
-            YearMonth.from(today) == month -> today.dayOfMonth
-            month.isAfter(YearMonth.from(today)) -> 0
-            else -> month.lengthOfMonth()
-        }
-        if (days == 0) return 0
+    fun dailyAverage(spentPaise: Long, month: YearMonth, today: LocalDate): Long = dailyAverage(spentPaise, DateSpan.month(month), today)
+
+    /** The same for any days: the ones still to come don't count. */
+    fun dailyAverage(spentPaise: Long, span: DateSpan, today: LocalDate): Long {
+        if (span.from.isAfter(today)) return 0
+        val days = DateSpan(span.from, minOf(span.to, today)).days
         val q = spentPaise / days
         val r = spentPaise % days
         return if (r * 2 >= days) q + 1 else q
