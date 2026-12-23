@@ -196,5 +196,25 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `migration to 10 adds the last digits and keeps every account as it was`() {
+        helper.createDatabase(TEST_DB, 9).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Salary', 'HDFC Bank', 'SAVINGS', 100000, 3, 0, 0, 7)")
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, credit_limit_paise, color_index, is_archived, sort_order, created_at, statement_day, due_day) VALUES (2, 'Coral', 'ICICI', 'CREDIT_CARD', -5000, 900000, 0, 1, 1, 8, 20, 8)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 10, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT name, opening_balance_paise, color_index, created_at, last_digits FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals("Salary", it.getString(0))
+            assertEquals(100000, it.getInt(1))
+            assertEquals(3, it.getInt(2))
+            assertEquals(7, it.getInt(3))
+            assertEquals(true, it.isNull(4))
+        }
+        db.query("SELECT credit_limit_paise, statement_day, is_archived FROM accounts WHERE id = 2").use { it.moveToFirst(); assertEquals(900000, it.getInt(0)); assertEquals(20, it.getInt(1)); assertEquals(1, it.getInt(2)) }
+        db.execSQL("UPDATE accounts SET last_digits = '1234 5678' WHERE id = 1")
+        db.close()
+    }
+
     private companion object { const val TEST_DB = "migration-test" }
 }

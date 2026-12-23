@@ -31,6 +31,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -380,6 +381,54 @@ class RepositoryTest {
         } catch (e: android.database.SQLException) {
             // expected
         }
+    }
+
+    private suspend fun digits(id: Long) = accounts.getById(id)?.lastDigits
+
+    @Test fun `an account keeps its last digits and never a whole number`() = runTest {
+        fun input(digits: String?, type: AccountType = AccountType.SAVINGS) = AccountInput("Axis", "Axis Bank", type, 0, null, null, 1, lastDigits = digits)
+        val id = ok(accounts.create(input(" 1234, 567890 ")))
+        assertEquals("1234 567890", digits(id))
+        ok(accounts.update(id, input("4111 1111 1111 1111")))
+        assertEquals("1111", digits(id))
+        ok(accounts.update(id, input("")))
+        assertNull(digits(id))
+        assertEquals("Type at least 3 of the last digits", (accounts.create(input("12")) as WriteResult.Rejected).reason)
+        // Cash has no number.
+        assertNull(digits(ok(accounts.create(input("1234", AccountType.CASH)))))
+    }
+
+    @Test fun `digits learned from messages are added once, the newest kept`() = runTest {
+        accounts.learnDigits(hdfcId, "1234")
+        accounts.learnDigits(hdfcId, "1234")
+        // The same number, with fewer or more of its digits shown.
+        accounts.learnDigits(hdfcId, "234")
+        assertEquals("1234", digits(hdfcId))
+        accounts.learnDigits(hdfcId, "991234")
+        assertEquals("991234", digits(hdfcId))
+        for (d in listOf("2222", "3333", "4444", "5555")) accounts.learnDigits(hdfcId, d)
+        assertEquals("2222 3333 4444 5555", digits(hdfcId))
+        // Nothing to learn, or nowhere to put it.
+        accounts.learnDigits(hdfcId, "xx")
+        accounts.learnDigits(cashId, "1234")
+        accounts.learnDigits(9_999, "1234")
+        assertEquals("2222 3333 4444 5555", digits(hdfcId))
+        assertNull(digits(cashId))
+        assertEquals(10_000_00L, accounts.getById(hdfcId)!!.openingBalancePaise)
+    }
+
+    @Test fun `digits move when the user says a message was about another account`() = runTest {
+        accounts.learnDigits(hdfcId, "1234")
+        accounts.learnDigits(hdfcId, "7777")
+        accounts.learnDigits(sbiId, "1234", insteadOf = hdfcId)
+        assertEquals("7777", digits(hdfcId))
+        assertEquals("1234", digits(sbiId))
+        // Two banks may well have accounts that end the same: without a correction both stay.
+        accounts.learnDigits(hdfcId, "1234")
+        assertEquals("7777 1234", digits(hdfcId))
+        assertEquals("1234", digits(sbiId))
+        accounts.learnDigits(sbiId, "1234", insteadOf = sbiId)
+        assertEquals("1234", digits(sbiId))
     }
 
     @Test fun `reset deletes all financial data and restores exactly the first-run defaults`() = runTest {

@@ -67,6 +67,8 @@ data class AccountEntity(
     @ColumnInfo(name = "reminded_at") val remindedAt: Long? = null,
     /** The limit warning was sent and the card is still over it. Not backed up. */
     @ColumnInfo(name = "limit_alerted", defaultValue = "0") val limitAlerted: Boolean = false,
+    /** How a bank's messages name this account and its cards: their last digits, "1234 5678" (since 2.20). Never a whole number. */
+    @ColumnInfo(name = "last_digits") val lastDigits: String? = null,
 )
 
 @Entity(

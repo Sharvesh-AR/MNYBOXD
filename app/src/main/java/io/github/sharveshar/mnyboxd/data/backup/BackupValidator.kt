@@ -11,6 +11,7 @@ import io.github.sharveshar.mnyboxd.domain.model.LoanKind
 import io.github.sharveshar.mnyboxd.domain.model.BillingFrequency
 import io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
+import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
@@ -88,6 +89,7 @@ object BackupValidator {
             if (a.dueDay != null && a.dueDay !in 1..31) fail("Account ${a.id} has an invalid due day")
             a.billAmountPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} bill out of range") }
             a.billMinimumPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} minimum due out of range") }
+            a.lastDigits?.let { if (!AccountDigits.isStored(it)) fail("Account ${a.id} has invalid last digits") }
             a.billFor?.let { if (!DATE.matches(it) || runCatching { LocalDate.parse(it) }.isFailure) fail("Account ${a.id} has an invalid bill date") }
         }
         for (a in s.accounts) {

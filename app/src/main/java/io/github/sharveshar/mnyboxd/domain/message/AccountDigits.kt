@@ -17,8 +17,26 @@ object AccountDigits {
 
     fun parse(stored: String?): List<String> = stored?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
 
-    /** What to keep of what was typed, or null when there's nothing to keep. */
-    fun clean(typed: String): String? = join(Regex("[0-9]+").findAll(typed).map { shorten(it.value) }.filter { it.length >= LEAST }.toList())
+    /** As the account editor shows them: "1234, 5678". */
+    fun shown(stored: String?): String = parse(stored).joinToString(", ")
+
+    /**
+     * What to keep of what was typed, or null when there's nothing to keep. Only commas (and a few
+     * like them) separate numbers: "4000 1234 5678 9010" is one card's whole number, so "9010".
+     */
+    fun clean(typed: String): String? = join(numbers(typed).map(::shorten).filter { it.length >= LEAST })
+
+    /** Why [typed] can't be saved, or null when it can (blank included). */
+    fun problem(typed: String): String? {
+        val numbers = numbers(typed)
+        return when {
+            numbers.any { it.length < LEAST } -> "Type at least $LEAST of the last digits"
+            numbers.size > MAX_GROUPS -> "Up to $MAX_GROUPS numbers, with commas between them"
+            else -> null
+        }
+    }
+
+    private fun numbers(typed: String): List<String> = typed.split(',', '/', ';', '&', '\n').map { part -> part.filter { it in '0'..'9' } }.filter { it.isNotEmpty() }
 
     /** Exactly what [clean] makes: for data that comes from a file. */
     fun isStored(text: String): Boolean = STORED.matches(text)

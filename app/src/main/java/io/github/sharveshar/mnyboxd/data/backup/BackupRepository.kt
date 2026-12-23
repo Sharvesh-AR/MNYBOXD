@@ -61,7 +61,7 @@ class BackupRepository(
             accounts = db.accountDao().getAll().map {
                 BackupAccount(
                     it.id, it.name, it.institution, it.type.name, it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt,
-                    it.statementDay, it.dueDay, it.billReminders, it.billFor, it.billAmountPaise, it.billMinimumPaise, it.billPaid,
+                    it.statementDay, it.dueDay, it.billReminders, it.billFor, it.billAmountPaise, it.billMinimumPaise, it.billPaid, it.lastDigits,
                 )
             },
             categories = db.categoryDao().getAll().map {
@@ -172,6 +172,7 @@ class BackupRepository(
                     it.id, it.name, it.institution, AccountType.valueOf(it.type), it.openingBalancePaise, it.linkedAccountId, it.creditLimitPaise, it.colorIndex, it.archived, it.sortOrder, it.createdAt,
                     statementDay = it.statementDay, dueDay = it.dueDay, billReminders = it.billReminders, billFor = it.billFor,
                     billAmountPaise = it.billAmountPaise, billMinimumPaise = it.billMinimumPaise, billPaid = it.billPaid,
+                    lastDigits = it.lastDigits,
                 )
             }
             // Parents before the debit cards that link to them.

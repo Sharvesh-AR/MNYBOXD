@@ -37,7 +37,7 @@ abstract class MnyboxdDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
 
     companion object {
-        const val VERSION = 9
+        const val VERSION = 10
         const val FILE_NAME = StableNames.DATABASE_FILE
 
         /**
@@ -162,6 +162,13 @@ abstract class MnyboxdDatabase : RoomDatabase() {
             object : androidx.room.migration.Migration(8, 9) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS `favourites` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `account_id` INTEGER NOT NULL, `category_id` INTEGER NOT NULL, `channel` TEXT, `provider` TEXT, `sort_order` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)")
+                }
+            },
+            // 10: an account's last digits, to know which one a bank's message is about. One new
+            // nullable column; nothing existing changes.
+            object : androidx.room.migration.Migration(9, 10) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `accounts` ADD COLUMN `last_digits` TEXT")
                 }
             },
         )

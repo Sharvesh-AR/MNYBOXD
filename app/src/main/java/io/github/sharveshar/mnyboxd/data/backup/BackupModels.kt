@@ -134,6 +134,8 @@ data class BackupAccount(
     val billAmountPaise: Long? = null,
     val billMinimumPaise: Long? = null,
     val billPaid: Boolean = false,
+    /** Last digits, "1234 5678" (2.20 and later). Left out when there are none, so older versions can still read the file. */
+    val lastDigits: String? = null,
 )
 
 @Serializable

@@ -13,6 +13,7 @@ import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.domain.cards.CardRules
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
+import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
@@ -41,6 +42,8 @@ data class AccountInput(
     val billReminders: Boolean = true,
     /** Editing: the opening amount wasn't touched, so it stays exactly as it is, below zero included. */
     val keepOpening: Boolean = false,
+    /** Last digits as typed: "1234, 5678". Not used for cash. */
+    val lastDigits: String? = null,
 )
 
 class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -> Long = System::currentTimeMillis) {
@@ -68,6 +71,7 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
                 statementDay = input.statementDay.takeIf { input.type == AccountType.CREDIT_CARD },
                 dueDay = input.dueDay.takeIf { input.type == AccountType.CREDIT_CARD },
                 billReminders = input.billReminders,
+                lastDigits = digits(input),
             ),
         )
         WriteResult.Ok(id)
@@ -91,9 +95,30 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
                 statementDay = input.statementDay.takeIf { input.type == AccountType.CREDIT_CARD },
                 dueDay = input.dueDay.takeIf { input.type == AccountType.CREDIT_CARD },
                 billReminders = input.billReminders,
+                lastDigits = digits(input),
             ),
         )
         WriteResult.Ok(id)
+    }
+
+    private fun digits(input: AccountInput): String? = input.lastDigits?.takeIf { input.type != AccountType.CASH }?.let(AccountDigits::clean)
+
+    /**
+     * A bank's message naming [digits] was saved for account [id]: the next one goes there by
+     * itself. When the reader had put it in [insteadOf], that account gives them up.
+     */
+    suspend fun learnDigits(id: Long, digits: String, insteadOf: Long? = null) = db.withTransaction {
+        val new = AccountDigits.clean(digits) ?: return@withTransaction
+        val account = dao.getById(id)?.takeIf { it.type != AccountType.CASH } ?: return@withTransaction
+        if (insteadOf != null && insteadOf != id) dao.getById(insteadOf)?.let { wrong ->
+            val kept = AccountDigits.parse(wrong.lastDigits).filterNot { AccountDigits.match(it, new) }
+            dao.update(wrong.copy(lastDigits = AccountDigits.join(kept)))
+        }
+        val known = AccountDigits.parse(account.lastDigits)
+        // Banks show three to six digits of the same number; the most of them are worth keeping.
+        if (known.none { AccountDigits.match(it, new) && it.length >= new.length }) {
+            dao.update(account.copy(lastDigits = AccountDigits.join(known.filterNot { AccountDigits.match(it, new) } + new)))
+        }
     }
 
     suspend fun setArchived(id: Long, archived: Boolean): WriteResult = db.withTransaction {
@@ -114,6 +139,7 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
         if (name.isEmpty()) return "Enter an account name"
         if (name.length > 40) return "Name must be 40 characters or fewer"
         if (clean(input.institution).length > 40) return "Institution must be 40 characters or fewer"
+        if (input.type != AccountType.CASH) input.lastDigits?.let(AccountDigits::problem)?.let { return it }
         if (input.openingAmountPaise < 0 || input.openingAmountPaise > Money.MAX_PAISE) return "Opening amount is out of range"
         if (input.type == AccountType.DEBIT_CARD) {
             if (input.openingAmountPaise != 0L) return "Debit cards use their bank's balance"

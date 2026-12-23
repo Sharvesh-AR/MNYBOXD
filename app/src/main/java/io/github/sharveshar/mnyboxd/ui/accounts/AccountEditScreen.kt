@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -66,6 +67,7 @@ import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.repo.AccountInput
 import io.github.sharveshar.mnyboxd.data.repo.WriteResult
 import io.github.sharveshar.mnyboxd.domain.ledger.BalanceCalculator
+import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.ui.cards.DayOfMonthPicker
 import io.github.sharveshar.mnyboxd.ui.cards.ordinal
@@ -102,6 +104,10 @@ data class AccountEditState(
     val statementDay: Int? = null,
     val dueDay: Int? = null,
     val billReminders: Boolean = true,
+    /** "1234, 5678": how bank messages name this account. */
+    val lastDigits: String = "",
+    /** Adding from bank messages is on, so the last digits are asked for. */
+    val messagesEnabled: Boolean = true,
     /** Credit card tools are on, so bill dates are asked for. */
     val cardsEnabled: Boolean = false,
     val archived: Boolean = false,
@@ -120,6 +126,7 @@ class AccountEditViewModel(
     private val repos: Repositories,
     handle: SavedStateHandle,
     cardsEnabled: Flow<Boolean> = flowOf(false),
+    messagesEnabled: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
     // Read by key so the same screen serves AccountEditRoute and AccountEditSheetRoute (both have `id`).
     private val id = handle.get<Long>("id")?.takeIf { it > 0 }
@@ -131,8 +138,8 @@ class AccountEditViewModel(
     private val _events = Channel<AccountEditEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    val state: StateFlow<AccountEditState> = combine(form, repos.accounts.observeWithBalances(), cardsEnabled) { f, rows, cards ->
-        f.copy(banks = AccountUi.from(rows).filter { it.type.isBank && !it.archived && it.id != id }, cardsEnabled = cards)
+    val state: StateFlow<AccountEditState> = combine(form, repos.accounts.observeWithBalances(), cardsEnabled, messagesEnabled) { f, rows, cards, messages ->
+        f.copy(banks = AccountUi.from(rows).filter { it.type.isBank && !it.archived && it.id != id }, cardsEnabled = cards, messagesEnabled = messages)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), form.value)
 
     init {
@@ -160,6 +167,7 @@ class AccountEditViewModel(
                     statementDay = a.statementDay,
                     dueDay = a.dueDay,
                     billReminders = a.billReminders,
+                    lastDigits = AccountDigits.shown(a.lastDigits),
                     archived = a.archived,
                     referenced = repos.accounts.isReferenced(id),
                 ),
@@ -184,6 +192,7 @@ class AccountEditViewModel(
         savedHandle["statementDay"] = s.statementDay
         savedHandle["dueDay"] = s.dueDay
         savedHandle["billReminders"] = s.billReminders
+        savedHandle["lastDigits"] = s.lastDigits
         savedHandle["archived"] = s.archived
         savedHandle["referenced"] = s.referenced
     }
@@ -201,6 +210,7 @@ class AccountEditViewModel(
             statementDay = h["statementDay"],
             dueDay = h["dueDay"],
             billReminders = h["billReminders"] ?: true,
+            lastDigits = h["lastDigits"] ?: "",
             archived = h["archived"] ?: false,
             referenced = h["referenced"] ?: false,
         )
@@ -208,6 +218,7 @@ class AccountEditViewModel(
 
     fun setName(v: String) = update(form.value.copy(name = v.take(40)))
     fun setInstitution(v: String) = update(form.value.copy(institution = v.take(40)))
+    fun setLastDigits(v: String) = update(form.value.copy(lastDigits = v.filter { it.isDigit() || it in ", " }.take(40)))
     fun setType(t: AccountType) = update(form.value.copy(type = t, amountText = if (t == AccountType.DEBIT_CARD) "" else form.value.amountText))
     fun setAmount(v: String) = update(form.value.copy(amountText = v))
     fun setLinked(id: Long) = update(form.value.copy(linkedAccountId = id))
@@ -227,7 +238,7 @@ class AccountEditViewModel(
         if (f.creditLimitText.isNotBlank() && limit == null) { form.value = f.copy(error = "Enter a valid credit limit"); return }
         form.value = f.copy(busy = true)
         viewModelScope.launch {
-            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex, f.statementDay, f.dueDay, f.billReminders, keepOpening = id != null && f.amountText == savedHandle.get<String>("loadedAmount"))
+            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex, f.statementDay, f.dueDay, f.billReminders, keepOpening = id != null && f.amountText == savedHandle.get<String>("loadedAmount"), lastDigits = f.lastDigits)
             val r = if (id == null) repos.accounts.create(input) else repos.accounts.update(id, input)
             when (r) {
                 is WriteResult.Ok -> _events.send(AccountEditEvent.Done)
@@ -304,6 +315,16 @@ fun AccountEditScreen(viewModel: AccountEditViewModel, onDone: () -> Unit, onDel
                     label = { Text("Bank or provider (optional)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (s.messagesEnabled) OutlinedTextField(
+                    value = s.lastDigits,
+                    onValueChange = viewModel::setLastDigits,
+                    label = { Text("Last digits (optional)") },
+                    placeholder = { Text("e.g. 1234") },
+                    supportingText = { Text("How your bank's messages name it. With more than one, put a comma between them. Never the whole number.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

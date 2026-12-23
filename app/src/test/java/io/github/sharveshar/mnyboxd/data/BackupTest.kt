@@ -167,6 +167,28 @@ class BackupTest {
         assertEquals(2, good.budgetOverrides.size)
     }
 
+    @Test fun `an account's last digits are backed up, and only written when there are some`() = runTest {
+        val (source, bank) = populated()
+        val repo = BackupRepository(source) { now }
+        fun text(s: io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot) = BackupCodec.json.encodeToString(io.github.sharveshar.mnyboxd.data.backup.BackupSnapshot.serializer(), s)
+        // Without any, the file has no trace of them, so an older MNYBOXD can still read it.
+        assertTrue(!text(repo.snapshot()).contains("lastDigits"))
+
+        AccountRepository(source) { now }.learnDigits(bank, "1234")
+        val snapshot = repo.snapshot()
+        assertTrue(text(snapshot).contains("\"lastDigits\":\"1234\""))
+        val valid = BackupValidator.validate(BackupCodec.decrypt(BackupCodec.encrypt(snapshot, password, fastIterations), password))
+        val target = testDatabase()
+        BackupRepository(target).restore(valid as BackupValidation.Valid)
+        assertEquals("1234", target.accountDao().getById(bank)?.lastDigits)
+
+        fun with(digits: String) = BackupValidator.validate(snapshot.copy(accounts = snapshot.accounts.map { if (it.id == bank) it.copy(lastDigits = digits) else it }))
+        assertTrue(with("1234 567890 111 2222") is BackupValidation.Valid)
+        // Never a whole number, never text, never more than are kept.
+        for (bad in listOf("", "12", "1234567890123456", "1234  5678", "1234,5678", "abcd", " 1234", "111 222 333 444 555")) assertTrue(bad, with(bad) is BackupValidation.Invalid)
+        source.close(); target.close()
+    }
+
     @Test fun `savings goals and their history are backed up, restored and validated`() = runTest {
         val (source, _) = populated()
         val goals = io.github.sharveshar.mnyboxd.data.repo.GoalRepository(source) { now }
