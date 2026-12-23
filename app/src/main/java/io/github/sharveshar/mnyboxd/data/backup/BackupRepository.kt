@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.data.backup
 
+import io.github.sharveshar.mnyboxd.data.db.FavouriteEntity
 import androidx.room.withTransaction
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.AccountEntity
@@ -107,6 +108,9 @@ class BackupRepository(
                 BackupTrip(it.id, it.name, it.currency, it.startDate, it.endDate, it.budgetPaise, it.archived, it.createdAt, it.updatedAt)
             }.takeIf { it.isNotEmpty() },
             receipts = receipts,
+            favourites = db.favouriteDao().getAll().map {
+                BackupFavourite(it.id, it.name, it.type.name, it.amountPaise, it.accountId, it.categoryId, it.channel?.name, it.provider?.name, it.sortOrder, it.createdAt, it.updatedAt)
+            }.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -239,6 +243,14 @@ class BackupRepository(
                     RepeatEvery.valueOf(it.every), it.interval, it.anchorDay, it.nextDate, it.endDate, it.autoAdd, RecurringStatus.valueOf(it.status), it.createdAt, it.updatedAt,
                 )
             })
+            // Favourites likewise.
+            db.favouriteDao().deleteAll()
+            db.favouriteDao().insertAll(s.favourites.orEmpty().map {
+                FavouriteEntity(
+                    it.id, it.name, TransactionType.valueOf(it.type), it.amountPaise, it.accountId, it.categoryId,
+                    it.channel?.let(PaymentChannel::valueOf), it.provider?.let(PaymentProvider::valueOf), it.sortOrder, it.createdAt, it.updatedAt,
+                )
+            })
             // Photos belong to the transactions just replaced: the phone's go, the backup's come in.
             // Their files were written before this transaction; files nobody points at are tidied later.
             db.attachmentDao().deleteAll()
@@ -261,7 +273,7 @@ class BackupRepository(
     }
 
     /**
-     * Deletes every transaction, budget, savings goal, subscription, loan, repeating rule, trip, receipt photo record, account and category and puts back the defaults a new
+     * Deletes every transaction, budget, savings goal, subscription, loan, repeating rule, favourite, trip, receipt photo record, account and category and puts back the defaults a new
      * install starts with (default categories and the Cash wallet), all in one database
      * transaction: if anything fails, nothing is deleted. Part of Settings → Reset MNYBOXD.
      */
@@ -282,6 +294,7 @@ class BackupRepository(
             m.deleteRecurring()
             m.deleteTrips()
             db.attachmentDao().deleteAll()
+            db.favouriteDao().deleteAll()
             SeedData.insertDefaults(db.openHelper.writableDatabase, now)
         }
     }

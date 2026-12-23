@@ -250,4 +250,85 @@ class EntryViewModelTest {
         val c = newVm(handle(subscriptionPayment = paymentId))
         runBlocking { withTimeout(5_000) { while (!c.state.value.loadFailed) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) } } }
     }
+
+    private fun category(key: String) = runBlocking { db.categoryDao().getAll() }.single { it.key == key }.id
+    private fun spent(note: String, key: String) = runBlocking {
+        repos.transactions.save(TransactionDraft(TransactionType.EXPENSE, 100_00, sbi, categoryId = category(key), description = note, occurredAt = System.currentTimeMillis()), "n-$note")
+    }
+    private fun EntryViewModel.note(text: String) { setNote(text); ShadowLooper.idleMainLooper() }
+    /** The past notes are read in the background, after the form shows. */
+    private fun EntryViewModel.awaitGuess(text: String, expected: Long) = runBlocking {
+        withTimeout(5_000) { while (true) { note(text); if (form().categoryId == expected) break; kotlinx.coroutines.delay(20) } }
+    }
+    private fun EntryViewModel.form() = state.value.form
+
+    @Test fun `smart category follows the note until the user picks one`() {
+        spent("Raju", "shopping")
+        val vm = newVm().awaitReady()
+        vm.awaitGuess("raju", category("shopping"))
+        assertTrue(vm.form().categoryGuessed)
+        // Never filed before: what the word usually means.
+        vm.note("Swiggy")
+        assertEquals(category("food"), vm.form().categoryId)
+        vm.note("zzz")
+        assertNull(vm.form().categoryId)
+        vm.setCategory(category("fuel"))
+        vm.note("raju")
+        assertEquals("the user's choice stays", category("fuel"), vm.form().categoryId)
+        assertEquals(false, vm.form().categoryGuessed)
+    }
+
+    @Test fun `smart category leaves edits alone and can be switched off`() {
+        spent("Raju", "shopping")
+        val id = runBlocking { db.transactionDao().getAll() }.single().id
+        val edit = newVm(handle(editId = id)).awaitReady()
+        edit.note("Swiggy")
+        assertEquals(category("shopping"), edit.form().categoryId)
+        runBlocking { prefs.setFeature(io.github.sharveshar.mnyboxd.data.prefs.Feature.SMART_CATEGORY, false) }
+        try {
+            val vm = newVm().awaitReady()
+            runBlocking { repeat(10) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) } }
+            vm.note("Swiggy")
+            assertNull(vm.form().categoryId)
+        } finally {
+            runBlocking { prefs.setFeature(io.github.sharveshar.mnyboxd.data.prefs.Feature.SMART_CATEGORY, true) }
+        }
+    }
+
+    private fun EntryViewModel.awaitFavourite() = runBlocking {
+        withTimeout(5_000) { while (state.value.favourites.isEmpty()) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) } }
+        state.value.favourites.single().id
+    }
+    private fun EntryViewModel.saved(act: () -> Unit) = runBlocking {
+        act()
+        withTimeout(5_000) {
+            var event: EntryEvent? = null
+            val job = collectors.launch { event = events.first() }
+            while (event == null) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) }
+            job.cancel()
+        }
+    }
+
+    @Test fun `an entry saved as a favourite is one tap next time, or fills the form in`() {
+        val vm = newVm().awaitReady()
+        vm.digit('1'); vm.digit('5')
+        vm.setNote("Tea")
+        vm.setCategory(category("food"))
+        vm.setFavourite("Tea")
+        vm.saveAndAwait()
+
+        val next = newVm().awaitReady()
+        val id = next.awaitFavourite()
+        next.saved { next.addFavourite(id) }
+        val all = runBlocking { db.transactionDao().getAll() }
+        assertEquals(listOf(15_00L, 15_00L), all.map { it.amountPaise })
+        assertEquals(listOf("Tea", "Tea"), all.map { it.description })
+
+        val third = newVm().awaitReady()
+        third.fillFrom(third.awaitFavourite())
+        ShadowLooper.idleMainLooper()
+        assertEquals("15", third.form().amountText)
+        assertEquals(category("food"), third.form().categoryId)
+        assertEquals("only filled in", 2, runBlocking { db.transactionDao().getAll() }.size)
+    }
 }

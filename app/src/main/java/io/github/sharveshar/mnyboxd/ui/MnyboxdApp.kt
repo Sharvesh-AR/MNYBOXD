@@ -3,6 +3,12 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.ui.settings.FavouritesViewModel
+import io.github.sharveshar.mnyboxd.ui.settings.FavouritesScreen
+import io.github.sharveshar.mnyboxd.ui.settings.AutoBackupViewModel
+import io.github.sharveshar.mnyboxd.ui.settings.AutoBackupScreen
+import io.github.sharveshar.mnyboxd.ui.navigation.FavouritesRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.AutoBackupRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.YearRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.AffordRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.ForecastRoute
@@ -610,6 +616,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onThemes = { nav.navigate(ThemesRoute) },
                                 onShortcuts = { nav.navigate(ShortcutsRoute) },
                                 onWidgets = { nav.navigate(WidgetsRoute) },
+                                onAutoBackup = { nav.navigate(AutoBackupRoute) { launchSingleTop = true } },
+                                onFavourites = { nav.navigate(FavouritesRoute) { launchSingleTop = true } },
                                 onCategories = { nav.navigate(CategoriesRoute) },
                                 onAbout = { nav.navigate(AboutRoute) },
                                 onReset = { nav.navigate(ResetRoute) },
@@ -653,6 +661,12 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onBack = { nav.popBackStack() },
                                 onSetBudget = { nav.popBackStack(); nav.switchTab(BudgetsRoute) },
                             )
+                        }
+                        composable<AutoBackupRoute> {
+                            AutoBackupScreen(mnyboxdViewModel { c, _ -> AutoBackupViewModel(c) }, onBack = { nav.popBackStack() })
+                        }
+                        composable<FavouritesRoute> {
+                            FavouritesScreen(mnyboxdViewModel { c, _ -> FavouritesViewModel(c.repositories) }, onBack = { nav.popBackStack() })
                         }
                         composable<ForecastRoute> {
                             ForecastScreen(

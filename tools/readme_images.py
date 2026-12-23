@@ -7,7 +7,7 @@
     python3 tools/readme_images.py /tmp/shots
 
 Writes docs/screenshots: every screen with rounded corners and a thin edge that shows on GitHub's
-light and dark pages, the four widgets in one picture, and the bill animation.
+light and dark pages, the five widgets in one picture, and the bill animation.
 """
 import sys
 from pathlib import Path
@@ -43,13 +43,14 @@ def rounded(image, width=WIDTH, radius=RADIUS):
 
 
 def widgets(shots):
-    """All four widgets, two by two, on a clear background."""
-    tiles = [Image.open(shots / f"widget-{n}.png").convert("RGBA") for n in ("quick_add", "monthly", "add_income", "trend")]
+    """All five widgets, two by two and one below, on a clear background."""
+    tiles = [Image.open(shots / f"widget-{n}.png").convert("RGBA") for n in ("quick_add", "monthly", "add_income", "trend", "favourites")]
     w, h = tiles[0].size
     gap = 24
-    sheet = Image.new("RGBA", (2 * w + gap, 2 * h + gap), (0, 0, 0, 0))
+    sheet = Image.new("RGBA", (2 * w + gap, 3 * h + 2 * gap), (0, 0, 0, 0))
     for i, tile in enumerate(tiles):
-        sheet.paste(tile, ((i % 2) * (w + gap), (i // 2) * (h + gap)))
+        x = (w + gap) // 2 if i == 4 else (i % 2) * (w + gap)
+        sheet.paste(tile, (x, (i // 2) * (h + gap)))
     return sheet
 
 

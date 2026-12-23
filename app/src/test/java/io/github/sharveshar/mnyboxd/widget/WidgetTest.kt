@@ -101,7 +101,8 @@ class WidgetTest {
     }
 
     @Test fun `every widget layout inflates at every size, in every theme, with data or empty`() {
-        val data = listOf(snapshot(), snapshot(budget = null), WidgetSnapshot.build(today, zone, emptyList(), null, false))
+        val favourites = (1..4L).map { WidgetFavourite(it, "Tea $it", 15_00 * it) }
+        val data = listOf(snapshot(), snapshot().copy(favourites = favourites), snapshot().copy(favourites = favourites.take(1), locked = true), snapshot(budget = null), WidgetSnapshot.build(today, zone, emptyList(), null, false))
         for (kind in WidgetKind.entries) {
             for (bp in WidgetRenderer.sizesFor(kind)) {
                 for (palette in Palettes.all) {
@@ -124,18 +125,37 @@ class WidgetTest {
         assertTrue(income[2].containsAll(listOf("Add income", "+₹80,000 this month")))
     }
 
+    @Test fun `the Favourites widget shows as many as fit, and a tap goes only to MNYBOXD`() {
+        val four = snapshot().copy(favourites = listOf("Tea", "Bus", "Milk", "Paper").mapIndexed { i, n -> WidgetFavourite(i + 1L, n, 15_00) })
+        fun names(d: WidgetSnapshot) = WidgetRenderer.sizesFor(WidgetKind.FAVOURITES).map { bp ->
+            val root = inflate(WidgetRenderer.layout(context, WidgetKind.FAVOURITES, 14, bp, d, Palettes.Default))
+            listOf(R.id.fav1, R.id.fav2, R.id.fav3, R.id.fav4).mapNotNull { root.findViewById<View>(it) }.filter { it.visibility == View.VISIBLE }.map { texts(it).first() }
+        }
+        assertEquals(listOf(listOf("Tea"), listOf("Tea", "Bus"), listOf("Tea", "Bus", "Milk", "Paper")), names(four))
+        assertEquals(listOf(1, 1, 1), names(four.copy(favourites = four.favourites.take(1))).map { it.size })
+        val receiver = context.packageManager.getReceiverInfo(android.content.ComponentName(context, FavouriteAddReceiver::class.java), 0)
+        assertFalse("no other app can add a favourite", receiver.exported)
+    }
+
+    @Test fun `a double tap on a favourite counts once`() {
+        assertTrue(FavouriteAdd.claim(501, 10_000))
+        assertFalse(FavouriteAdd.claim(501, 10_300))
+        assertTrue("another favourite", FavouriteAdd.claim(502, 10_400))
+        assertTrue("a second tea, a little later", FavouriteAdd.claim(502, 10_400 + FavouriteAdd.DOUBLE_TAP_MS))
+    }
+
     /**
-     * What the launcher's widget picker lists: exactly the four widgets, each once, with a picture
+     * What the launcher's widget picker lists: exactly the five widgets, each once, with a picture
      * of itself (light and dark) as the preview. No previewLayout: with one as well as an image,
      * a phone running 2.7.1 listed every widget twice, once with an empty placeholder.
      */
-    @Test fun `the widget picker gets four widgets, each with a picture preview and no preview layout`() {
+    @Test fun `the widget picker gets five widgets, each with a picture preview and no preview layout`() {
         val receivers = context.packageManager.queryBroadcastReceivers(
             Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(context.packageName),
             PackageManager.GET_META_DATA,
         )
         assertEquals(
-            listOf(QuickAddWidget::class, AddIncomeWidget::class, MonthlyWidget::class, TrendWidget::class).map { it.java.name }.sorted(),
+            listOf(QuickAddWidget::class, AddIncomeWidget::class, MonthlyWidget::class, TrendWidget::class, FavouritesWidget::class).map { it.java.name }.sorted(),
             receivers.map { it.activityInfo.name }.sorted(),
         )
         assertEquals(WidgetKind.entries.map { WidgetUpdater.component(context, it).className }.sorted(), receivers.map { it.activityInfo.name }.sorted())

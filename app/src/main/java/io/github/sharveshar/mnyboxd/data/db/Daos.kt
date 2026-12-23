@@ -275,6 +275,16 @@ interface TransactionDao {
     )
     suspend fun getSpendRecords(fromMillis: Long, toMillis: Long): List<SpendRecord>
 
+    /** Notes and their categories, newest first. */
+    @Query(
+        """
+        SELECT description AS note, category_id AS categoryId, type FROM transactions
+        WHERE description != '' AND category_id IS NOT NULL AND type IN ('EXPENSE', 'INCOME')
+        ORDER BY occurred_at DESC, id DESC LIMIT :limit
+        """,
+    )
+    suspend fun notedCategories(limit: Int): List<NotedCategory>
+
     @Query("SELECT * FROM transactions ORDER BY occurred_at, id")
     suspend fun getAll(): List<TransactionEntity>
 
@@ -300,6 +310,36 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET trip_id = :tripId WHERE id = :id")
     suspend fun setTrip(id: Long, tripId: Long?)
+}
+
+/** A note and the category it was filed under, for guessing the next one. */
+data class NotedCategory(val note: String, val categoryId: Long, val type: TransactionType)
+
+@Dao
+interface FavouriteDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(item: FavouriteEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(items: List<FavouriteEntity>)
+
+    @Update
+    suspend fun update(item: FavouriteEntity)
+
+    @Query("DELETE FROM favourites WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM favourites")
+    suspend fun deleteAll()
+
+    @Query("SELECT * FROM favourites WHERE id = :id")
+    suspend fun get(id: Long): FavouriteEntity?
+
+    @Query("SELECT * FROM favourites ORDER BY sort_order, id")
+    fun observeAll(): Flow<List<FavouriteEntity>>
+
+    @Query("SELECT * FROM favourites ORDER BY sort_order, id")
+    suspend fun getAll(): List<FavouriteEntity>
 }
 
 @Dao

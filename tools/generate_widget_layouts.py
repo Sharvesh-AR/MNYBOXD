@@ -4,8 +4,8 @@
 """Generates MNYBOXD's home-screen widget layouts (app/src/main/res/layout/widget_*.xml).
 
 The layouts share one structure, spacing and type scale, so they are written from this script
-rather than by hand. View ids must match WidgetRenderer. Four widgets: Quick Add, Add income,
-Monthly overview and Spending trend. Run after editing:
+rather than by hand. View ids must match WidgetRenderer. Five widgets: Quick Add, Add income,
+Monthly overview, Spending trend and Favourites. Run after editing:
 
     python3 tools/generate_widget_layouts.py app/src/main/res/layout
 """
@@ -132,6 +132,19 @@ def layouts(pv):
         space() + "\n" +
         '<LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal" android:baselineAligned="false">' +
         income_button("Add income", text_size=16) + '</LinearLayout>', pv)
+    # Favourites: one, two or four buttons, each a name over an amount ------------------------
+    def fav(n, extra=""):
+        return (f'<FrameLayout android:id="@+id/fav{n}" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" {extra}>' +
+                img(f"fav{n}_bg", "match_parent", "match_parent", "widget_inner", 'android:scaleType="fitXY"', pv, "accent" if n == 1 else "elevated") +
+                '<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp">' +
+                tv(f"fav{n}_name", 14, "", "text", True, "", pv, "Tea") + tv(f"fav{n}_amount", 12, "", "muted", False, 'android:layout_marginTop="2dp" android:fontFeatureSettings="tnum"', pv, "₹15") +
+                '</LinearLayout></FrameLayout>')
+    gap = 'android:layout_marginStart="8dp"'
+    def favrow(a, b, extra=""):
+        return f'<LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:baselineAligned="false" {extra}>' + fav(a) + fav(b, gap) + '</LinearLayout>'
+    L['widget_favourites_small'] = root(fav(1), pv, pad="8dp", orient="horizontal")
+    L['widget_favourites'] = root(fav(1) + "\n" + fav(2, gap), pv, pad="8dp", orient="horizontal")
+    L['widget_favourites_large'] = root(favrow(1, 2) + "\n" + favrow(3, 4, 'android:layout_marginTop="8dp"'), pv, pad="10dp")
     # Monthly overview ----------------------------------------------------------------------
     L['widget_monthly_small'] = root(
         tv("label", 12, "", "muted", False, "", pv, "Spent in November") + "\n" +

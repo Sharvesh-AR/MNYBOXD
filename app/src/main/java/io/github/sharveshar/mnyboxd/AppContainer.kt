@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd
 
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.Context
 import io.github.sharveshar.mnyboxd.data.backup.BackupRepository
@@ -53,6 +54,7 @@ class Repositories(db: MnyboxdDatabase, receiptsDir: java.io.File? = null) {
     val splits = io.github.sharveshar.mnyboxd.data.repo.SplitRepository(db)
     val csvImport = io.github.sharveshar.mnyboxd.data.repo.CsvImportRepository(db)
     val forecast = io.github.sharveshar.mnyboxd.data.repo.ForecastRepository(accounts, transactions, recurring, subscriptions, cards, loans)
+    val favourites = io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository(db)
     val backup = BackupRepository(db, receiptsDir)
 }
 
@@ -64,6 +66,19 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val databaseManager = DatabaseManager(context.applicationContext)
     val preferences = PreferencesRepository(context.applicationContext)
+
+    /** Settings → Automatic backup. */
+    val autoBackup by lazy {
+        io.github.sharveshar.mnyboxd.data.backup.AutoBackup(preferences, io.github.sharveshar.mnyboxd.data.backup.PickedFolder(appContext), backupVault)
+    }
+    val backupVault: io.github.sharveshar.mnyboxd.data.backup.BackupVault = io.github.sharveshar.mnyboxd.data.backup.KeystoreVault()
+
+    /** Automatic backup off: its folder grant and password go, its files stay. */
+    suspend fun stopAutoBackup() {
+        io.github.sharveshar.mnyboxd.data.backup.PickedFolder.release(appContext, preferences.preferences.first().autoBackup.folder)
+        preferences.clearAutoBackup()
+        backupVault.forget()
+    }
 
     /** Settings → App lock: whether MNYBOXD is locked right now. */
     val lock = io.github.sharveshar.mnyboxd.security.AppLockController(preferences, appScope)
@@ -92,6 +107,7 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
         repositories.backup.resetToDefaults(now)
         runCatching { repositories.attachments.deleteAll(appContext) }
         runCatching { ShortcutSettings.setAppIconOn(appContext, false) }
+        runCatching { stopAutoBackup() }
         onDataReset?.invoke(appContext)
         preferences.clearAll()
     }
@@ -123,6 +139,20 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     if (state !is DatabaseState.Ready || !on) return@collectLatest
                     runCatching { io.github.sharveshar.mnyboxd.reminders.DailyWork.run(appContext, this@AppContainer, notify = false) }
                 }
+        }
+        // The automatic backup, if it's due: a little after MNYBOXD opens, and each new day it stays open.
+        appScope.launch {
+            combine(databaseManager.state, Today.date) { s, d -> s to d }.collectLatest { (state, _) ->
+                if (state !is DatabaseState.Ready) return@collectLatest
+                kotlinx.coroutines.delay(5_000)
+                try {
+                    io.github.sharveshar.mnyboxd.reminders.AutoBackupJob.run(appContext, this@AppContainer, notify = false)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Tried again next time.
+                }
+            }
         }
         // Receipt photos whose transaction was deleted go, once the database is open.
         appScope.launch {

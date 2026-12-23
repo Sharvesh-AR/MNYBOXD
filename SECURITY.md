@@ -28,8 +28,8 @@ update.
 | Accounts / sign-in | None. No server, no cloud sync, no bank or UPI integration. MNYBOXD never moves money. |
 | Database | Room on **SQLCipher 4.20.0** (AES-256, per-page HMAC). The whole database file is encrypted. |
 | Database key | 256 random bits from `SecureRandom`, wrapped with an **AES-256-GCM key held in Android Keystore** (non-exportable; hardware-backed where the device supports it). Only the wrapped key is written to disk, in `noBackupFilesDir`. Never stored in SharedPreferences, DataStore or source code; never logged. |
-| Preferences | Jetpack DataStore holds only non-sensitive UI settings (theme, last used account id/payment method, onboarding flags). |
-| Backups | Android Auto Backup and device-to-device transfer are **disabled** for all app data. Users create password-encrypted backup files explicitly. |
+| Preferences | Jetpack DataStore holds only non-sensitive UI settings (theme, last used account id/payment method, onboarding flags), and, if automatic backup is on, its password encrypted with a Keystore key (see below). |
+| Backups | Android Auto Backup and device-to-device transfer are **disabled** for all app data. Users create password-encrypted backup files, by hand or with the optional automatic backup, in a folder they pick. |
 | Uninstalling | `hasFragileUserData` makes Android's uninstall dialog offer to keep the app's data (Android 10+). Kept data stays encrypted on the phone, and only MNYBOXD reinstalled with the same signing key can open it. If the user doesn't keep it, everything is deleted. |
 | Exports | Encrypted backup (`.mnyboxd`) or plain CSV (with an explicit warning). Files are written only to locations the user picks with the Storage Access Framework. |
 | Logging | The app never logs. R8 strips `Log.v/d/i` calls from libraries in release builds. No crash-reporting or analytics SDK is included. |
@@ -67,6 +67,18 @@ PIN is kept only as a salted hash (see *App lock*).
   non-positive or out-of-range amounts, malformed transfers and debit-card-funded rows.
 * All queries are Room-generated with bound parameters; search text is escaped for `LIKE`.
   No SQL is built by string concatenation.
+
+### Automatic backup (2.16+, off by default)
+
+* Writes the same encrypted file as *Export backup*, every day or week, to one folder the user picks with
+  the Storage Access Framework. MNYBOXD has access to that folder only, and needs no storage permission.
+* The password has to be available without the user, so it is stored encrypted with its own
+  **AES-256-GCM key in Android Keystore** (non-exportable). It is never written in plain text, shown or
+  included in a backup. Someone who controls the unlocked phone's system could use that key, as they
+  could the database key. Turning automatic backup off or resetting MNYBOXD deletes the key.
+* Each file is read back and compared before an older one is deleted. Only files MNYBOXD recorded
+  making are ever deleted, and a phone with no transactions is never backed up over good files.
+* If a sync app copies the folder online, that app's own rules apply; the files stay encrypted.
 
 ### Encrypted backup format
 
@@ -195,6 +207,9 @@ The three activity aliases keep the entry-point names from before the app was re
 the update. An alias adds no entry point of its own: it opens the activity it names.
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
 | Room `MultiInstanceInvalidationService`, AndroidX Startup provider | No | Not exported. |
+| `FavouritesWidget` (2.16+) | Yes | Home-screen widget, like the others: receives only the system's widget broadcasts. |
+| `FavouriteAddReceiver` (2.16+) | No | A tap on the Favourites widget, through MNYBOXD's own immutable PendingIntent. Adds that favourite; refuses while App lock is on. |
+| `AutoBackupJob` (2.16+) | No | Runs the automatic backup. Requires `android.permission.BIND_JOB_SERVICE` (system only). |
 | `ExpenseCheckInReceiver` | No | Expense Check-in's alarm and No Spending button (MNYBOXD's own immutable PendingIntents), and the restart, app-update and time-zone broadcasts after which the alarm is set again. |
 | `DailyWorkReceiver` (2.15+) | No | The 7 AM morning run (repeating transactions, monthly recap) from MNYBOXD's own immutable PendingIntent, and the restart, app-update and time broadcasts after which the alarm is set again. |
 | `FileProvider` (`<package>.updates`) | No | Grants one-off access to three cache folders only: a downloaded update (`cache/updates`) for Android's installer, an empty file in `cache/camera` for the camera app to write a receipt photo into, and the recap picture the user chose to share (`cache/shared`). |

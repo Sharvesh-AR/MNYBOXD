@@ -65,7 +65,8 @@ object BackupValidator {
             s.goals.orEmpty().size > MAX_GOALS || s.goalContributions.orEmpty().size > MAX_GOAL_CONTRIBUTIONS ||
             s.subscriptions.orEmpty().size > MAX_SUBSCRIPTIONS || s.subscriptionPayments.orEmpty().size > MAX_SUBSCRIPTION_PAYMENTS ||
             s.loans.orEmpty().size > MAX_LOANS || s.loanRepayments.orEmpty().size > MAX_LOAN_REPAYMENTS ||
-            s.recurring.orEmpty().size > MAX_RECURRING || s.trips.orEmpty().size > MAX_TRIPS || s.receipts.orEmpty().size > MAX_RECEIPTS
+            s.recurring.orEmpty().size > MAX_RECURRING || s.trips.orEmpty().size > MAX_TRIPS || s.receipts.orEmpty().size > MAX_RECEIPTS ||
+            s.favourites.orEmpty().size > io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository.MAX
         ) return BackupValidation.Invalid(listOf("Backup contains more records than MNYBOXD supports"))
 
         // --- Accounts ---
@@ -316,6 +317,20 @@ object BackupValidator {
             if (r.interval !in io.github.sharveshar.mnyboxd.domain.recurring.RepeatMath.INTERVALS) fail("Repeating transaction ${r.id} has an invalid interval")
             if (r.anchorDay !in 1..31) fail("Repeating transaction ${r.id} has an invalid day")
             if (date(r.nextDate) == null || (r.endDate != null && date(r.endDate) == null)) fail("Repeating transaction ${r.id} has an invalid date")
+        }
+
+        // --- Favourites ---
+        val favouriteIds = HashSet<Long>()
+        for (f in s.favourites.orEmpty()) {
+            if (f.id <= 0 || !favouriteIds.add(f.id)) fail("Favourite has an invalid id")
+            val type = enumOrNull<TransactionType>(f.type)
+            if (type != TransactionType.EXPENSE && type != TransactionType.INCOME) fail("Favourite ${f.id} has an invalid type")
+            if (!Money.isValidAmount(f.amountPaise)) fail("Favourite ${f.id} has an invalid amount")
+            if (!validText(f.name, 1, io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository.MAX_NAME)) fail("Favourite ${f.id} has an invalid name")
+            if (f.accountId !in accountTypes) fail("Favourite ${f.id} refers to a missing account")
+            if (f.categoryId !in categoryKinds) fail("Favourite ${f.id} refers to a missing category")
+            if (f.channel != null && enumOrNull<PaymentChannel>(f.channel) == null) fail("Favourite ${f.id} has an unknown method")
+            if (f.provider != null && enumOrNull<PaymentProvider>(f.provider) == null) fail("Favourite ${f.id} has an unknown app")
         }
 
         // --- Receipt photos ---

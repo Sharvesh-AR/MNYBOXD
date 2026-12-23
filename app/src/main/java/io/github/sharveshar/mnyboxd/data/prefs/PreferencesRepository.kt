@@ -36,6 +36,35 @@ enum class BillSpeed(val label: String, val printMs: Int) { SLOW("Slow", 1_500),
 /** How long a printed bill waits to be read (longer when it carries a budget warning). Stored by name. */
 enum class BillStay(val label: String, val ms: Long) { SHORT("Short", 900), NORMAL("Normal", 1_700), LONG("Long", 4_000) }
 
+/** How often the automatic backup runs. Stored by name. */
+enum class BackupEvery(val label: String, val days: Int) { DAILY("Every day", 1), WEEKLY("Every week", 7) }
+
+/** Settings → Automatic backup. On while there's a folder and a password. */
+data class AutoBackupSettings(
+    /** The folder the user picked (a tree URI MNYBOXD holds a lasting grant for) and its name. */
+    val folder: String? = null,
+    val folderName: String = "",
+    /** The password, encrypted with a key that never leaves the phone's Keystore (BackupVault). */
+    val password: String? = null,
+    val every: BackupEvery = BackupEvery.DAILY,
+    /** How many of its own files to keep. */
+    val keep: Int = DEFAULT_KEEP,
+    /** When it last ran and found the backup up to date (epoch millis), and what it had saved. */
+    val lastAt: Long? = null,
+    val fingerprint: String? = null,
+    /** The files it made, newest first: the only ones it ever deletes. */
+    val files: List<String> = emptyList(),
+    /** Why the last run failed; null when it worked. */
+    val problem: String? = null,
+) {
+    val on: Boolean get() = folder != null && password != null
+
+    companion object {
+        const val DEFAULT_KEEP = 7
+        val KEEP_CHOICES = listOf(3, 7, 15, 30)
+    }
+}
+
 object ForecastPrefs {
     const val DEFAULT_LOW = 1_000_00L
     val LOW_CHOICES = listOf(0L, 500_00L, 1_000_00L, 5_000_00L, 10_000_00L)
@@ -125,6 +154,7 @@ data class UserPreferences(
     /** Money forecast: warn when the balance is heading below this, and count everyday spending. */
     val forecastLowPaise: Long = ForecastPrefs.DEFAULT_LOW,
     val forecastEveryday: Boolean = true,
+    val autoBackup: AutoBackupSettings = AutoBackupSettings(),
 ) {
     fun has(feature: Feature): Boolean = features[feature] ?: feature.default
     val appLockOn: Boolean get() = appLockPin != null
@@ -192,6 +222,15 @@ class PreferencesRepository(private val context: Context) {
         val hideBalances = booleanPreferencesKey("hide_balances")
         val forecastLow = longPreferencesKey("forecast_low_paise")
         val forecastEveryday = booleanPreferencesKey("forecast_everyday")
+        val backupFolder = stringPreferencesKey("auto_backup_folder")
+        val backupFolderName = stringPreferencesKey("auto_backup_folder_name")
+        val backupPassword = stringPreferencesKey("auto_backup_password")
+        val backupEvery = stringPreferencesKey("auto_backup_every")
+        val backupKeep = intPreferencesKey("auto_backup_keep")
+        val backupAt = longPreferencesKey("auto_backup_at")
+        val backupFingerprint = stringPreferencesKey("auto_backup_fingerprint")
+        val backupFiles = stringPreferencesKey("auto_backup_files")
+        val backupProblem = stringPreferencesKey("auto_backup_problem")
     }
 
     /** "0,1,3" → {0, 1, 3}, keeping only the offered choices; "" is no days-before reminders. */
@@ -254,6 +293,17 @@ class PreferencesRepository(private val context: Context) {
                 hideBalances = p[Keys.hideBalances] ?: false,
                 forecastLowPaise = p[Keys.forecastLow]?.takeIf { it >= 0 } ?: ForecastPrefs.DEFAULT_LOW,
                 forecastEveryday = p[Keys.forecastEveryday] ?: true,
+                autoBackup = AutoBackupSettings(
+                    folder = p[Keys.backupFolder],
+                    folderName = p[Keys.backupFolderName].orEmpty(),
+                    password = p[Keys.backupPassword],
+                    every = BackupEvery.entries.firstOrNull { it.name == p[Keys.backupEvery] } ?: BackupEvery.DAILY,
+                    keep = p[Keys.backupKeep]?.takeIf { it in AutoBackupSettings.KEEP_CHOICES } ?: AutoBackupSettings.DEFAULT_KEEP,
+                    lastAt = p[Keys.backupAt],
+                    fingerprint = p[Keys.backupFingerprint],
+                    files = p[Keys.backupFiles]?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
+                    problem = p[Keys.backupProblem],
+                ),
             )
         }
 
@@ -301,6 +351,35 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setHideBalances(on: Boolean) = context.dataStore.edit { it[Keys.hideBalances] = on }
     suspend fun setForecastLow(paise: Long) = context.dataStore.edit { it[Keys.forecastLow] = paise.coerceAtLeast(0) }
     suspend fun setForecastEveryday(on: Boolean) = context.dataStore.edit { it[Keys.forecastEveryday] = on }
+    /** A new folder starts a new set of files: those in the old one are left alone. */
+    suspend fun setBackupFolder(uri: String, name: String) = context.dataStore.edit {
+        if (it[Keys.backupFolder] != uri) { it.remove(Keys.backupFiles); it.remove(Keys.backupFingerprint) }
+        it[Keys.backupFolder] = uri
+        it[Keys.backupFolderName] = name
+        it.remove(Keys.backupProblem)
+    }
+    /** [encrypted] comes from BackupVault. The next run saves a file with the new password. */
+    suspend fun setBackupPassword(encrypted: String) = context.dataStore.edit {
+        it[Keys.backupPassword] = encrypted
+        it.remove(Keys.backupFingerprint)
+        it.remove(Keys.backupProblem)
+    }
+    suspend fun setBackupEvery(every: BackupEvery) = context.dataStore.edit { it[Keys.backupEvery] = every.name }
+    suspend fun setBackupKeep(keep: Int) = context.dataStore.edit { it[Keys.backupKeep] = keep }
+    /** A run that worked. [saved]: a file was written, so it counts as the latest backup everywhere. */
+    suspend fun setBackupDone(at: Long, fingerprint: String, files: List<String>, saved: Boolean) = context.dataStore.edit {
+        it[Keys.backupAt] = at
+        it[Keys.backupFingerprint] = fingerprint
+        it[Keys.backupFiles] = files.joinToString("\n")
+        it.remove(Keys.backupProblem)
+        if (saved) it[Keys.lastBackupAt] = at
+    }
+    suspend fun setBackupProblem(problem: String) = context.dataStore.edit { it[Keys.backupProblem] = problem }
+    /** Automatic backup off. Its files stay where they are. */
+    suspend fun clearAutoBackup() = context.dataStore.edit { p ->
+        listOf(Keys.backupFolder, Keys.backupFolderName, Keys.backupPassword, Keys.backupFingerprint, Keys.backupFiles, Keys.backupProblem).forEach { p.remove(it) }
+        p.remove(Keys.backupAt)
+    }
     suspend fun setCardsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.cardsEnabled] = enabled }
     suspend fun setCardReminderDays(days: Set<Int>) = context.dataStore.edit {
         it[Keys.cardDays] = days.filter { d -> d in CardAlertSettings.DAY_CHOICES }.sorted().joinToString(",")

@@ -81,11 +81,12 @@ Automated tests run on the JVM (Robolectric). Before each public release, downlo
 on a real phone and install it from the browser or file manager (this is the path Play Protect
 checks), then check: first launch and onboarding; adding an expense, income, transfer and
 refund; the bill printing (also from a widget, and with it switched off) and balances on Accounts; voice entry (allow and deny the microphone);
-creating and restoring an encrypted backup; the update pop-up
+creating and restoring an encrypted backup; automatic backup (set it up, find the file in the folder, restore it with the
+password, then leave MNYBOXD closed overnight and check for the next one); a favourite from Quick Add and from its widget, with App lock off and on; the update pop-up
 (it should open by itself on an older version, and install); the Quick Settings tile; the "Add expense" app icon;
 dragging a dock tab to a new place and restarting the app; every theme; daily, weekly and
 monthly budgets (Home, Budgets, the bell and the Monthly overview widget, before and after
-midnight and on a Monday); the widget picker (each of the four widgets listed once, with its
+midnight and on a Monday); the widget picker (each of the five widgets listed once, with its
 picture); adding, resizing, tapping and removing each widget; uninstalling with "keep app data"
 ticked and reinstalling; opening and closing Quick Add repeatedly; rotating the phone; and a
 large font size. Finally install it over

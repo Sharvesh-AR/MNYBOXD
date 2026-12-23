@@ -3,10 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import androidx.activity.ComponentActivity
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,7 +42,7 @@ import kotlin.time.Duration.Companion.minutes
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class TourTest {
     @get:Rule(order = 0) val watchdog = HangWatchdog(2.minutes)
-    @get:Rule(order = 1) val compose = createComposeRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var db: MnyboxdDatabase
     private lateinit var container: AppContainer
@@ -55,7 +56,11 @@ class TourTest {
         runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.clearAll() } }
     }
 
-    @After fun tearDown() = db.close()
+    /** The screen goes first, so none of its view models is still reading the database when it closes. */
+    @After fun tearDown() {
+        runCatching { compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED) }
+        db.close()
+    }
 
     private fun saved() = runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.preferences.first() } }
     private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

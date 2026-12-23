@@ -49,6 +49,23 @@ data class BackupSnapshot(
     val trips: List<BackupTrip>? = null,
     /** Receipt photos (2.15), the newest first, as many as fit; see [BackupRepository]. */
     val receipts: List<BackupReceipt>? = null,
+    /** Favourites (2.16). Null (left out) when there were none; like repeating rules, a restore replaces the phone's. */
+    val favourites: List<BackupFavourite>? = null,
+)
+
+@Serializable
+data class BackupFavourite(
+    val id: Long,
+    val name: String,
+    val type: String,
+    val amountPaise: Long,
+    val accountId: Long,
+    val categoryId: Long,
+    val channel: String? = null,
+    val provider: String? = null,
+    val sortOrder: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long,
 )
 
 @Serializable

@@ -57,6 +57,8 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 ### Add it in seconds
 
 * **Quick Add:** a sheet with a big keypad, your most used categories, and the account you used last already picked. Expense, income or transfer.
+* **Favourites:** save what you add often, like tea or a bus ticket, and add it with one tap in Quick Add or from a widget. Touch and hold to change it first.
+* **Smart category:** type "Swiggy" and it picks the category you used last time. Worked out only on your phone, and you can always pick another.
 * **Calculator built in:** type `1200 + 45 × 2` on the keypad and it saves the result. The sum stays above it so you can check it.
 * **Split with friends:** equally or by amount, paid by you or a friend. Only your share counts as spending; the rest shows in Lent & borrowed until it's paid back.
 * **Receipt photos:** take one or pick it from the gallery. It's kept only on your phone, made smaller, and without the location the camera saved.
@@ -98,11 +100,11 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 ### Make it yours
 
 <p align="center">
-  <img src="docs/screenshots/widgets.png" width="560" align="middle" alt="The four widgets: Quick Add, Monthly overview, Add income and Spending trend">&nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/widgets.png" width="560" align="middle" alt="The five widgets: Quick Add, Monthly overview, Add income, Spending trend and Favourites">&nbsp;&nbsp;&nbsp;
   <img src="docs/screenshots/home-light.png" width="180" align="middle" alt="Home in Mono Light">
 </p>
 
-* **Four widgets:** Quick Add, Add income, Monthly overview and Spending trend. They resize, follow your theme and stay up to date.
+* **Five widgets:** Quick Add, Add income, Favourites, Monthly overview and Spending trend. They resize, follow your theme and stay up to date.
 * **Mono Dark and Mono Light**, or match your phone. The app icon follows dark mode too.
 * **Your own categories**, with the colour and icon you choose.
 * **Your own dock:** touch and hold a tab to move it.
@@ -118,7 +120,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 | **Stays on your phone** | Everything is in an encrypted database (SQLCipher, with its key protected by Android Keystore). |
 | **Works offline** | It goes online for one thing: its own updates on GitHub, when you open it (at most every 15 minutes) and every few hours in the background, so it can notify you of a new version. Nothing about you or your money is sent, and you can switch the check off. |
 | **Asks for nothing** | No sign-up, no bank login, no SMS access. It never wants PINs, OTPs or card numbers. |
-| **Yours to take** | Password-protected backups you save wherever you like (receipt photos included), and CSV export and import. |
+| **Yours to take** | Password-protected backups you save wherever you like (receipt photos included), by hand or by themselves every day or week, and CSV export and import. |
 | **Locked if you want** | *App lock*: a PIN, with fingerprint or face if your phone has it, when you open MNYBOXD or come back to it. |
 | **Yours to hide or erase** | *Hide app contents* blocks screenshots and blurs recent apps. *Reset MNYBOXD* deletes everything after two confirmations. |
 
@@ -127,7 +129,8 @@ Full details: [SECURITY.md](SECURITY.md).
 
 > [!IMPORTANT]
 > **Back up now and then.** There's no cloud copy, so uninstalling the app or resetting your phone deletes your records.
-> Use *Settings → Export backup*, and *Import backup* to bring them back. MNYBOXD reminds you when your backup is out of date.
+> Switch on *Settings → Automatic backup* and pick a folder that's copied off your phone, or use *Export backup* yourself.
+> *Import backup* brings everything back. MNYBOXD reminds you when your backup is out of date.
 
 ## Install
 

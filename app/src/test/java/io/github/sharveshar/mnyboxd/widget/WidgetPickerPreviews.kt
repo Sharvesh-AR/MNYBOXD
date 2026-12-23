@@ -43,6 +43,7 @@ class WidgetPickerPreviews {
     private val pictures = listOf(
         Picture(WidgetKind.QUICK_ADD, "widget_preview_quick_add", R.layout.widget_quick_add, 330, 80),
         Picture(WidgetKind.ADD_INCOME, "widget_preview_add_income", R.layout.widget_add_income, 330, 80),
+        Picture(WidgetKind.FAVOURITES, "widget_preview_favourites", R.layout.widget_favourites_large, 330, 160),
         Picture(WidgetKind.MONTHLY, "widget_preview_monthly", R.layout.widget_monthly, 330, 160),
         Picture(WidgetKind.TREND, "widget_preview_trend", R.layout.widget_trend, 330, 160),
     )
@@ -56,6 +57,7 @@ class WidgetPickerPreviews {
         budgetPaise = 45_000_00,
         week = listOf(1_250_00, 2_400_00, 640_00, 1_890_00, 980_00, 889_00, 345_00),
         hasAnyTransactions = true,
+        favourites = listOf(WidgetFavourite(1, "Tea", 15_00), WidgetFavourite(2, "Bus ticket", 25_00), WidgetFavourite(3, "Milk", 32_00), WidgetFavourite(4, "Lunch", 120_00)),
     )
 
     @Test fun drawPickerPreviews() {

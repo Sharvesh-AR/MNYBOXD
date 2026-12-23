@@ -3,6 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.ui.entry
 
+import io.github.sharveshar.mnyboxd.domain.insights.CategoryGuess
+import io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository
+import io.github.sharveshar.mnyboxd.data.repo.FavouriteInput
+import io.github.sharveshar.mnyboxd.data.db.NotedCategory
+import io.github.sharveshar.mnyboxd.data.db.FavouriteEntity
 import io.github.sharveshar.mnyboxd.ui.bill.BillPace
 import androidx.compose.runtime.Immutable
 import androidx.core.net.toUri
@@ -90,6 +95,10 @@ data class EntryForm(
     val splitPaidBy: String? = null,
     /** Receipt photos picked (content URIs), stored when it's saved. */
     val receipts: List<String> = emptyList(),
+    /** The category was picked from the note (Smart category); a choice by the user clears it. */
+    val categoryGuessed: Boolean = false,
+    /** Save this as a favourite too, under this name (new expenses and income only). */
+    val favouriteName: String? = null,
 ) {
     val amount: AmountInput get() = AmountInput(amountText)
     val splitting: Boolean get() = split.isNotEmpty() && type == TransactionType.EXPENSE && editId == null
@@ -133,6 +142,8 @@ data class EntryUiState(
     val trips: List<TripSummary> = emptyList(),
     /** Names from Lent & borrowed, offered when splitting. */
     val people: List<String> = emptyList(),
+    /** Favourites of the kind being added, ready to add with one tap. */
+    val favourites: List<FavouriteEntity> = emptyList(),
 ) {
     val isEdit get() = form.editId != null
     val isRefund get() = form.type == TransactionType.REFUND && form.refundOf != null
@@ -186,6 +197,12 @@ class EntryViewModel(
     private val accountsFlow = repos.accounts.observeWithBalances()
     private val tripsFlow = repos.trips.observeAll().map { all -> all.filter { !it.trip.archived } }
     private val people = MutableStateFlow<List<String>>(emptyList())
+    private val favouritesFlow = repos.favourites.observeUsable()
+    /** Past notes and their categories, for Smart category. Read once per Quick Add. */
+    private var noted: List<NotedCategory> = emptyList()
+    private var smartCategory = true
+    /** A favourite is being added: it mustn't change which account the next entry starts on. */
+    private var addingFavourite = false
     private val categoriesFlow = repos.categories.observeAll()
 
     val state: StateFlow<EntryUiState> = combine(
@@ -194,13 +211,14 @@ class EntryViewModel(
         // Recently used order is read once per Quick Add: saving must not reshuffle the chips
         // behind the confirmation. The next Quick Add picks up the new order.
         combine(categoriesFlow, repos.categories.observeRecentlyUsed(TransactionType.EXPENSE).take(1), repos.categories.observeRecentlyUsed(TransactionType.INCOME).take(1)) { c, re, ri -> Triple(c, re, ri) },
-        combine(errors, saving, refundInfo, loadFailed, combine(prefs.preferences, tripsFlow, people) { p, t, pe -> Triple(p, t, pe) }) { e, s, r, l, (p, t, pe) -> listOf(e, s, r, l, Feature.entries.filter(p::has).toSet(), t, pe) },
+        combine(errors, saving, refundInfo, loadFailed, combine(prefs.preferences, tripsFlow, people, favouritesFlow) { p, t, pe, fa -> listOf(Feature.entries.filter(p::has).toSet(), t, pe, fa) }) { e, s, r, l, more -> listOf(e, s, r, l) + more },
     ) { f, accountRows, (cats, recentExpense, recentIncome), misc ->
         @Suppress("UNCHECKED_CAST") val errs = misc[0] as List<ValidationError>
         @Suppress("UNCHECKED_CAST") val refund = misc[2] as Pair<Long?, String?>
         @Suppress("UNCHECKED_CAST") val features = misc[4] as Set<Feature>
         @Suppress("UNCHECKED_CAST") val tripList = misc[5] as List<TripSummary>
         @Suppress("UNCHECKED_CAST") val peopleList = misc[6] as List<String>
+        @Suppress("UNCHECKED_CAST") val favourites = misc[7] as List<FavouriteEntity>
         val allAccounts = AccountUi.from(accountRows)
         val visibleAccounts = allAccounts.filter { !it.archived || it.id == f.accountId || it.id == f.toAccountId }
         val kind = if (f.type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
@@ -221,12 +239,14 @@ class EntryViewModel(
             features = features,
             trips = tripList,
             people = peopleList,
+            favourites = if (Feature.FAVOURITES in features && f.editId == null && f.refundOf == null) favourites.filter { it.type == f.type } else emptyList(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntryUiState(form = form.value))
 
     init {
         if (!form.value.initialized) viewModelScope.launch { initialise() } else if (form.value.refundOf != null) viewModelScope.launch { loadRefundInfo(form.value.refundOf!!) }
         viewModelScope.launch { runCatching { people.value = repos.loans.people() } }
+        viewModelScope.launch { runCatching { noted = repos.transactions.notedCategories() } }
     }
 
     private suspend fun initialise() {
@@ -448,21 +468,50 @@ class EntryViewModel(
 
     private var rates: Map<String, String> = emptyMap()
     init {
-        viewModelScope.launch { prefs.preferences.collect { rates = it.currencyRates } }
+        viewModelScope.launch { prefs.preferences.collect { rates = it.currencyRates; smartCategory = it.has(Feature.SMART_CATEGORY) } }
     }
 
     fun setType(type: TransactionType) {
         if (type == TransactionType.REFUND || form.value.refundOf != null) return
         val f = form.value
         if (f.type == type) return
+        addingFavourite = false
         val keepCategory = (f.type == TransactionType.INCOME) == (type == TransactionType.INCOME)
         var next = f.copy(type = type, categoryId = if (keepCategory && type != TransactionType.TRANSFER) f.categoryId else null, toAccountId = null)
+        if (next.categoryId == null) next = next.copy(categoryGuessed = false)
         val acc = state.value.accounts.firstOrNull { it.id == next.accountId }
         next = withChannelFor(next, acc?.type, null, null)
         update(next)
     }
 
-    fun setCategory(id: Long) = update(form.value.copy(categoryId = id))
+    fun setCategory(id: Long) = update(form.value.copy(categoryId = id, categoryGuessed = false))
+
+    // --- Favourites ----------------------------------------------------------------------------
+
+    /** Fills the form in from a favourite, to change something before adding it. */
+    fun fillFrom(id: Long) {
+        val fav = state.value.favourites.firstOrNull { it.id == id } ?: return
+        val f = form.value
+        update(
+            f.copy(
+                type = fav.type, amountText = AmountInput.fromPaise(fav.amountPaise).text, categoryId = fav.categoryId, categoryGuessed = false,
+                accountId = fav.accountId, toAccountId = null, channel = fav.channel, provider = fav.provider, note = fav.name,
+                foreignCurrency = null, foreignText = "", repeat = null, split = emptyList(), splitPaidBy = null, favouriteName = null,
+                voiceTranscript = null, voiceIssues = emptyList(),
+            ),
+        )
+    }
+
+    /** One tap: adds the favourite as it is, on the date showing. */
+    fun addFavourite(id: Long) {
+        if (saving.value || state.value.favourites.none { it.id == id }) return
+        fillFrom(id)
+        addingFavourite = true
+        save()
+    }
+
+    /** Also keep this entry as a favourite; null = no. */
+    fun setFavourite(name: String?) = update(form.value.copy(favouriteName = name?.take(FavouriteRepository.MAX_NAME)))
 
     fun setAccount(id: Long) {
         val acc = state.value.accounts.firstOrNull { it.id == id } ?: return
@@ -480,7 +529,24 @@ class EntryViewModel(
 
     fun setProvider(p: PaymentProvider?) = update(form.value.copy(provider = if (form.value.provider == p) null else p))
 
-    fun setNote(text: String) = update(form.value.copy(note = text.take(TransactionRules.MAX_DESCRIPTION)))
+    fun setNote(text: String) {
+        var f = form.value.copy(note = text.take(TransactionRules.MAX_DESCRIPTION))
+        // Smart category: only while the user hasn't chosen one, and never when editing.
+        val open = f.categoryId == null || f.categoryGuessed
+        if (smartCategory && open && f.editId == null && f.refundOf == null && f.type != TransactionType.TRANSFER) {
+            val guess = guessCategory(f.note, f.type)
+            f = f.copy(categoryId = guess, categoryGuessed = guess != null)
+        }
+        update(f)
+    }
+
+    /** Where notes like this went before; failing that, what its words usually mean. */
+    private fun guessCategory(note: String, type: TransactionType): Long? {
+        val kind = if (type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+        val usable = categoriesSnapshot.filter { it.kind == kind && !it.archived }
+        return CategoryGuess.guess(note, type, noted.filter { n -> usable.any { it.id == n.categoryId } })
+            ?: VoiceParser.categoryFor(note, usable.map { VoiceCategory(it.id, it.key, it.name, it.kind) })
+    }
 
     fun setOccurredAt(millis: Long) = update(form.value.copy(occurredAt = millis))
 
@@ -504,7 +570,9 @@ class EntryViewModel(
         f = f.copy(
             type = type,
             amountText = r.amountPaise?.let { AmountInput.fromPaise(it).text } ?: f.amountText,
-            categoryId = r.categoryId ?: f.categoryId.takeIf { type == f.type },
+            categoryId = (if (smartCategory) CategoryGuess.guess(r.description, type, noted.filter { n -> categories.any { it.id == n.categoryId && !it.archived } }) else null)
+                ?: r.categoryId ?: f.categoryId.takeIf { type == f.type },
+            categoryGuessed = false,
             accountId = r.accountId ?: f.accountId,
             toAccountId = null,
             note = r.description.ifBlank { f.note },
@@ -556,7 +624,7 @@ class EntryViewModel(
                 if (result is SaveResult.Saved) afterSave(result.id, f)
                 when (val r = result) {
                     is SaveResult.Saved -> {
-                        if (f.type == TransactionType.EXPENSE && f.accountId != null) {
+                        if (f.type == TransactionType.EXPENSE && f.accountId != null && !addingFavourite) {
                             runCatching { prefs.rememberPaymentChoice(f.accountId, f.channel, f.provider) }
                         }
                         _events.send(EntryEvent.Saved(r.alert, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.id, f), pace()))
@@ -566,6 +634,7 @@ class EntryViewModel(
                 }
             } finally {
                 saving.value = false
+                addingFavourite = false
             }
         }
     }
@@ -578,6 +647,16 @@ class EntryViewModel(
             f.receipts.forEach { uri -> runCatching { repos.attachments.add(ctx, id, uri.toUri()) } }
             // Photos the camera took for this went into MNYBOXD's cache; they're copied now.
             runCatching { java.io.File(ctx.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
+        }
+        if (f.favouriteName != null && f.editId == null && !f.splitting && f.type != TransactionType.TRANSFER && f.refundOf == null) {
+            runCatching {
+                repos.favourites.create(
+                    FavouriteInput(
+                        name = f.favouriteName.ifBlank { f.note }.ifBlank { categoriesSnapshot.firstOrNull { it.id == f.categoryId }?.name.orEmpty() },
+                        type = f.type, amountPaise = f.amount.paise!!, accountId = f.accountId!!, categoryId = f.categoryId!!, channel = f.channel, provider = f.provider,
+                    ),
+                )
+            }
         }
         val every = f.repeat
         if (every != null && f.editId == null && f.refundOf == null && !f.splitting) {

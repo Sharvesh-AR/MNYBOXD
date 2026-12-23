@@ -183,5 +183,18 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `migration to 9 adds favourites and keeps every record`() {
+        helper.createDatabase(TEST_DB, 8).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO transactions (id, type, amount_paise, account_id, description, occurred_at, created_at, updated_at, client_ref) VALUES (1, 'EXPENSE', 1500, 1, 'Tea', 0, 0, 0, 'r1')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 9, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT COUNT(*), SUM(amount_paise) FROM transactions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)); assertEquals(1500, it.getInt(1)) }
+        db.execSQL("INSERT INTO favourites (name, type, amount_paise, account_id, category_id, channel, provider, sort_order, created_at, updated_at) VALUES ('Tea', 'EXPENSE', 1500, 1, 1, NULL, NULL, 0, 0, 0)")
+        db.query("SELECT COUNT(*) FROM favourites").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.close()
+    }
+
     private companion object { const val TEST_DB = "migration-test" }
 }

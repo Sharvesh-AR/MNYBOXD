@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -40,6 +42,8 @@ internal fun Feature.icon(): ImageVector = when (this) {
     Feature.CURRENCY -> Icons.Rounded.CurrencyExchange
     Feature.CALENDAR -> Icons.Rounded.CalendarMonth
     Feature.RECAP -> Icons.Rounded.Event
+    Feature.FAVOURITES -> Icons.Rounded.Star
+    Feature.SMART_CATEGORY -> Icons.Rounded.AutoFixHigh
     Feature.AFFORD -> Icons.Rounded.ShoppingBag
     Feature.FORECAST -> Icons.AutoMirrored.Rounded.TrendingUp
     Feature.YEAR -> Icons.Rounded.AutoAwesome

@@ -17,7 +17,7 @@ import io.github.sharveshar.mnyboxd.StableNames
         AccountEntity::class, CategoryEntity::class, TransactionEntity::class, BudgetEntity::class, BudgetOverrideEntity::class,
         SavingsGoalEntity::class, GoalContributionEntity::class, SubscriptionEntity::class, SubscriptionPaymentEntity::class,
         LoanEntity::class, LoanRepaymentEntity::class, LoanLedgerEntity::class,
-        RecurringEntity::class, TripEntity::class, AttachmentEntity::class,
+        RecurringEntity::class, TripEntity::class, AttachmentEntity::class, FavouriteEntity::class,
     ],
     version = MnyboxdDatabase.VERSION,
     exportSchema = true,
@@ -32,11 +32,12 @@ abstract class MnyboxdDatabase : RoomDatabase() {
     abstract fun subscriptionDao(): SubscriptionDao
     abstract fun loanDao(): LoanDao
     abstract fun recurringDao(): RecurringDao
+    abstract fun favouriteDao(): FavouriteDao
     abstract fun tripDao(): TripDao
     abstract fun attachmentDao(): AttachmentDao
 
     companion object {
-        const val VERSION = 8
+        const val VERSION = 9
         const val FILE_NAME = StableNames.DATABASE_FILE
 
         /**
@@ -155,6 +156,12 @@ abstract class MnyboxdDatabase : RoomDatabase() {
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_is_archived` ON `trips` (`is_archived`)")
                     db.execSQL("CREATE TABLE IF NOT EXISTS `attachments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `transaction_id` INTEGER NOT NULL, `file_name` TEXT NOT NULL, `size_bytes` INTEGER NOT NULL, `created_at` INTEGER NOT NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_transaction_id` ON `attachments` (`transaction_id`)")
+                }
+            },
+            // 9: favourites. One new table; nothing existing changes.
+            object : androidx.room.migration.Migration(8, 9) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `favourites` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `account_id` INTEGER NOT NULL, `category_id` INTEGER NOT NULL, `channel` TEXT, `provider` TEXT, `sort_order` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)")
                 }
             },
         )
@@ -366,6 +373,14 @@ object IntegrityTriggers {
              OR NEW.next_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
              OR (NEW.end_date IS NOT NULL AND NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
            BEGIN SELECT RAISE(ABORT, 'invalid repeating transaction'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_favourite_ins BEFORE INSERT ON favourites
+           WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX OR length(trim(NEW.name)) = 0
+             OR NEW.type NOT IN ('EXPENSE', 'INCOME')
+           BEGIN SELECT RAISE(ABORT, 'invalid favourite'); END""",
+        """CREATE TRIGGER IF NOT EXISTS trg_favourite_upd BEFORE UPDATE ON favourites
+           WHEN NEW.amount_paise <= 0 OR NEW.amount_paise > $MAX OR length(trim(NEW.name)) = 0
+             OR NEW.type NOT IN ('EXPENSE', 'INCOME')
+           BEGIN SELECT RAISE(ABORT, 'invalid favourite'); END""",
         """CREATE TRIGGER IF NOT EXISTS trg_trip_ins BEFORE INSERT ON trips
            WHEN length(trim(NEW.name)) = 0 OR NEW.start_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'
              OR (NEW.end_date IS NOT NULL AND (NEW.end_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' OR NEW.end_date < NEW.start_date))

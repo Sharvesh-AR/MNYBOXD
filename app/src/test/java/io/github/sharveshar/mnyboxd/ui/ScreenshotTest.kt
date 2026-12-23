@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import androidx.activity.ComponentActivity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -19,7 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -87,7 +88,7 @@ import kotlin.time.Duration.Companion.minutes
 @OptIn(ExperimentalMaterial3Api::class)
 class ScreenshotTest {
     @get:Rule(order = 0) val watchdog = HangWatchdog(5.minutes)
-    @get:Rule(order = 1) val compose = createComposeRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var dark by mutableStateOf(true)
 
@@ -204,7 +205,7 @@ class ScreenshotTest {
         open("Lent & borrowed"); shot("loans"); back()
         dark = false
         compose.onNode(tab("Home")).performClick(); shot("home-light")
-        db.close()
+        closeApp(db)
     }
 
     /** The planning screens and the year, with the sample data. */
@@ -241,7 +242,47 @@ class ScreenshotTest {
         }
         compose.onNode(tab("Home")).performClick(); shot("home-new")
         compose.onNodeWithContentDescription("Settings").performClick(); shot("settings-new")
-        db.close()
+        closeApp(db)
+    }
+
+    /** Favourites in Quick Add and in Settings, the category guess, and Automatic backup. */
+    @Test fun captureQuickScreens() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        val repos = container.repositories
+        runBlocking {
+            val food = repos.categories.observeAll().first().single { it.key == "food" }.id
+            val account = repos.accounts.observeWithBalances().first().first { it.account.name == "SBI Salary" }.account.id
+            for ((n, p) in listOf("Tea" to 15_00L, "Bus ticket" to 25_00L, "Milk" to 32_00L, "Office lunch" to 120_00L)) {
+                repos.favourites.create(io.github.sharveshar.mnyboxd.data.repo.FavouriteInput(n, TransactionType.EXPENSE, p, account, food))
+            }
+        }
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        fun row(text: String) {
+            compose.onAllNodesWithText(text).onFirst().performScrollTo().performClick()
+            settle()
+        }
+        entry = EntryViewModel(repos, container.preferences, SavedStateHandle())
+        sheet = true
+        settle()
+        entry!!.digit('9'); entry!!.setNote("Swiggy"); shot("favourites-quick-add")
+        sheet = false
+        settle()
+        compose.onNodeWithContentDescription("Settings").performClick(); settle()
+        try {
+            row("Automatic backup"); shot("auto-backup-off")
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                container.preferences.setBackupPassword("x"); container.preferences.setBackupFolder("content://none/tree/x", "MNYBOXD backups")
+                container.preferences.setBackupDone(System.currentTimeMillis(), "f", emptyList(), saved = true)
+            }
+            shot("auto-backup-on")
+            compose.onNodeWithContentDescription("Back").performClick(); settle()
+            row("Favourites"); shot("favourites")
+        } finally {
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) { container.preferences.clearAutoBackup() }
+        }
+        closeApp(db)
     }
 
     /** One frame every 48 ms, from tapping Add Expense to the bill landing in Activity. */
@@ -261,15 +302,15 @@ class ScreenshotTest {
         }
         compose.onAllNodesWithText("Add Expense").onLast().performClick()
         frames(84)
-        db.close()
+        closeApp(db)
     }
 
-    /** The four widgets on a clear background, at a typical launcher size. */
+    /** The five widgets on a clear background, at a typical launcher size. */
     @Test fun captureWidgets() {
         val out = outputDir()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val (container, db) = sampleApp()
-        val data = runBlocking { WidgetSnapshot.load(container.repositories) }
+        val data = runBlocking { WidgetSnapshot.load(container.repositories) }.copy(favourites = listOf("Tea" to 15_00L, "Bus ticket" to 25_00L, "Milk" to 32_00L, "Office lunch" to 120_00L).mapIndexed { i, (n, p) -> io.github.sharveshar.mnyboxd.widget.WidgetFavourite(i + 1L, n, p) })
         val density = context.resources.displayMetrics.density
         for (kind in WidgetKind.entries) {
             val size = WidgetRenderer.sizesFor(kind).maxBy { it.minWidth * 1_000 + it.minHeight }
@@ -282,6 +323,12 @@ class ScreenshotTest {
             view.draw(Canvas(bitmap))
             bitmap.savePng(File(out, "widget-${kind.name.lowercase()}.png"))
         }
+        closeApp(db)
+    }
+
+    /** The screen goes first, so none of its view models is still reading the database when it closes. */
+    private fun closeApp(db: MnyboxdDatabase) {
+        runCatching { compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED) }
         db.close()
     }
 

@@ -35,6 +35,10 @@ data class WidgetSnapshot(
     val budgetPeriod: BudgetPeriod = BudgetPeriod.MONTHLY,
     /** Net spending in the overall budget's current day, week or month (never below zero). */
     val budgetSpentPaise: Long = maxOf(0L, spentMonthPaise),
+    /** The first few favourites, for the Favourites widget. */
+    val favourites: List<WidgetFavourite> = emptyList(),
+    /** App lock is on: a favourite opens Quick Add (and its lock) instead of adding straight away. */
+    val locked: Boolean = false,
 ) {
     val monthLabel: String get() = today.format(MONTH)
     val budgetRemainingPaise: Long? get() = budgetPaise?.let { it - budgetSpentPaise }
@@ -89,7 +93,13 @@ data class WidgetSnapshot(
             val records = repos.transactions.observeSpendRecords(TimeRange(from, to)).first()
             val budget = repos.budgets.book().overall(YearMonth.from(today))
             val count = repos.transactions.observeCount().first()
-            return build(today, zone, records, budget?.amountPaise, count > 0, budget?.period ?: BudgetPeriod.MONTHLY)
+            val favourites = repos.favourites.observeUsable().first().take(WidgetFavourite.MAX).map { WidgetFavourite(it.id, it.name, it.amountPaise, it.type == io.github.sharveshar.mnyboxd.domain.model.TransactionType.INCOME) }
+            return build(today, zone, records, budget?.amountPaise, count > 0, budget?.period ?: BudgetPeriod.MONTHLY).copy(favourites = favourites)
         }
     }
+}
+
+/** A favourite as the widget shows it. */
+data class WidgetFavourite(val id: Long, val name: String, val amountPaise: Long, val income: Boolean = false) {
+    companion object { const val MAX = 4 }
 }

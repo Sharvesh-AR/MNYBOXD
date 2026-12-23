@@ -398,6 +398,10 @@ object VoiceParser {
         return AccountMatch(chosen.id, false, false)
     }
 
+    /** The category [text] names, or that its words usually mean ("chai" → Food & Dining). */
+    fun categoryFor(text: String, categories: List<VoiceCategory>): Long? =
+        matchCategory(normalize(text).split(' ').filter { it.isNotBlank() }, categories)
+
     private fun matchCategory(tokens: List<String>, categories: List<VoiceCategory>): Long? {
         val joined = " ${tokens.joinToString(" ")} "
         // 1. A category whose own name was spoken (covers user-created categories).

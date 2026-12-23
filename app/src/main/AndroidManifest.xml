@@ -155,7 +155,7 @@
         -->
 
         <!--
-          Home-screen widgets: Quick Add, Add income, Monthly overview and Spending trend. Providers
+          Home-screen widgets: Quick Add, Add income, Monthly overview, Spending trend and Favourites. Providers
           must be exported to receive APPWIDGET_UPDATE, which only the system can send. They show data
           from the encrypted database; nothing is stored for them. Never rename these classes:
           Android drops placed widgets whose provider name changes.
@@ -203,6 +203,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_trend_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.FavouritesWidget"
+            android:exported="true"
+            android:label="@string/widget_favourites_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_favourites_info" />
         </receiver>
 
         <!--
@@ -284,6 +295,18 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!--
+          The automatic backup (2.16+), started as a job by the morning alarm when the user has
+          switched it on. Only Android can bind to it; needs no permission of MNYBOXD's.
+        -->
+        <service
+            android:name=".reminders.AutoBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- One tap on the Favourites widget. Only MNYBOXD's own widget sends it. -->
+        <receiver android:name=".widget.FavouriteAddReceiver" android:exported="false" />
 
         <!-- Midnight refresh for widgets (inexact alarm, no permission). Only MNYBOXD sends it. -->
         <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false" />

@@ -43,6 +43,7 @@ import java.time.ZonedDateTime
 object DailyWork {
     const val CHANNEL_REPEATING = "repeating"
     const val CHANNEL_RECAP = "monthly_recap"
+    const val CHANNEL_BACKUP = "auto_backup"
     const val TAG_ADDED = "repeating_added"
     const val TAG_WAITING = "repeating_waiting"
     const val TAG_RECAP = "monthly_recap"
@@ -127,6 +128,12 @@ object DailyWork {
         notify(context, TAG_WAITING, CHANNEL_REPEATING, title, items.joinToString("\n") + "\nOpen MNYBOXD to add or skip them.", MainActivity.ACTION_OPEN_HOME)
     }
 
+    internal fun postBackupProblem(context: Context, tag: String, text: String, action: String) {
+        if (!ExpenseCheckIn.canNotify(context)) return
+        ensureChannels(context)
+        notify(context, tag, CHANNEL_BACKUP, "Automatic backup isn't working", "$text\nSee Settings → Automatic backup.", action)
+    }
+
     @SuppressLint("MissingPermission")
     private fun postRecap(context: Context, words: Pair<String, String>) {
         if (!ExpenseCheckIn.canNotify(context)) return
@@ -168,6 +175,13 @@ object DailyWork {
                 },
             )
         }
+        if (m.getNotificationChannel(CHANNEL_BACKUP) == null) {
+            m.createNotificationChannel(
+                NotificationChannel(CHANNEL_BACKUP, "Automatic backup", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Only when an automatic backup can't be saved."
+                },
+            )
+        }
         if (m.getNotificationChannel(CHANNEL_RECAP) == null) {
             m.createNotificationChannel(
                 NotificationChannel(CHANNEL_RECAP, "Monthly recap", NotificationManager.IMPORTANCE_LOW).apply {
@@ -194,6 +208,7 @@ class DailyWorkReceiver : BroadcastReceiver() {
             try {
                 DailyWork.schedule(context)
                 if (action == DailyWork.ACTION_ALARM) {
+                    if (container.preferences.preferences.first().autoBackup.on) AutoBackupJob.start(context)
                     // The database opens with the app; give it a moment when the process was cold.
                     withTimeoutOrNull(20_000) { container.databaseManager.state.first { it is DatabaseState.Ready || it is DatabaseState.Failed } }
                     withTimeoutOrNull(25_000) { DailyWork.run(context, container, notify = true) }

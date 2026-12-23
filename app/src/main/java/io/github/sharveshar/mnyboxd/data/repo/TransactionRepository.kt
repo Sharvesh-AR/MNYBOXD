@@ -177,6 +177,10 @@ class TransactionRepository(
         SaveResult.Saved(id, alert)
     }
 
+    /** Past notes and their categories, newest first, for guessing the next one. */
+    suspend fun notedCategories(): List<io.github.sharveshar.mnyboxd.data.db.NotedCategory> =
+        dao.notedCategories(io.github.sharveshar.mnyboxd.domain.insights.CategoryGuess.HISTORY)
+
     suspend fun delete(id: Long): DeleteResult = db.withTransaction {
         dao.getById(id) ?: return@withTransaction DeleteResult.NotFound
         val refunds = dao.countRefundsOf(id)

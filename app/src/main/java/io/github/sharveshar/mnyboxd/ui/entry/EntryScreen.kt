@@ -180,7 +180,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION, REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS }
+private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION, REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS, FAVOURITE }
 
 private fun Extra.popup(): Popup = when (this) {
     Extra.REPEAT -> Popup.REPEAT
@@ -188,6 +188,7 @@ private fun Extra.popup(): Popup = when (this) {
     Extra.TRIP -> Popup.TRIP
     Extra.CURRENCY -> Popup.CURRENCY
     Extra.RECEIPTS -> Popup.RECEIPTS
+    Extra.FAVOURITE -> Popup.FAVOURITE
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -425,6 +426,12 @@ fun EntryScreen(
                         VoiceBanner(f.voiceTranscript.orEmpty(), f.voiceIssues.map { it.message }, onDismiss = viewModel::dismissVoiceBanner)
                     }
 
+                    FavouritesRow(
+                        state, enabled = saved == null && !state.saving,
+                        onAdd = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); viewModel.addFavourite(it) },
+                        onFill = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.fillFrom(it) },
+                    )
+
                     if (f.type != TransactionType.TRANSFER) {
                         CategoryTiles(
                             categories = state.categories,
@@ -433,6 +440,14 @@ fun EntryScreen(
                             onMore = { popup = Popup.CATEGORIES },
                             moreAnchor = categoryAnchor,
                         )
+                        AnimatedVisibility(f.categoryGuessed) {
+                            Text(
+                                "${state.categories.firstOrNull { it.id == f.categoryId }?.name.orEmpty()}: picked from your note. Tap another to change it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Mnyboxd.colors.muted,
+                                modifier = Modifier.padding(horizontal = Space.gutter).semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
                     }
 
                     // Account, date and the optional details: clean rows, each opening its choice.
@@ -613,6 +628,7 @@ fun EntryScreen(
     TripPopup(popup == Popup.TRIP, extraAnchors.getValue(Extra.TRIP), state, onPick = { viewModel.setTrip(it); popup = Popup.NONE }, onDismiss = { popup = Popup.NONE })
     CurrencyPopup(popup == Popup.CURRENCY, extraAnchors.getValue(Extra.CURRENCY), state, viewModel, onDismiss = { popup = Popup.NONE })
     ReceiptsPopup(popup == Popup.RECEIPTS, extraAnchors.getValue(Extra.RECEIPTS), state, viewModel, onDismiss = { popup = Popup.NONE })
+    FavouritePopup(popup == Popup.FAVOURITE, extraAnchors.getValue(Extra.FAVOURITE), state, onSet = viewModel::setFavourite, onDismiss = { popup = Popup.NONE })
     DateTimePopup(
         visible = popup == Popup.DATE,
         anchor = dateAnchor,

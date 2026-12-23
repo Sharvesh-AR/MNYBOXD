@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Backup
 import io.github.sharveshar.mnyboxd.ui.components.SelectChip
 import io.github.sharveshar.mnyboxd.data.prefs.BillStay
 import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
@@ -132,6 +134,8 @@ fun SettingsScreen(
     onShortcuts: () -> Unit,
     onWidgets: () -> Unit,
     onCategories: () -> Unit,
+    onAutoBackup: () -> Unit = {},
+    onFavourites: () -> Unit = {},
     onAbout: () -> Unit,
     onReset: () -> Unit,
     onCards: () -> Unit = {},
@@ -312,6 +316,7 @@ fun SettingsScreen(
                 )
 
                 Group("Data management")
+                SettingRow(Icons.Rounded.Backup, "Automatic backup", AutoBackupWords.status(prefs.autoBackup), chevron = true, onClick = onAutoBackup)
                 SettingRow(Icons.Rounded.Download, "Export backup", "Encrypted, password-protected file you save where you choose", Modifier.originAnchor(exportAnchor)) { popup = SettingsPopup.EXPORT_PASSWORD }
                 SettingRow(Icons.Rounded.Restore, "Import backup", "Restore a MNYBOXD backup file. Replaces everything here after you confirm", Modifier.originAnchor(importAnchor)) { popup = SettingsPopup.IMPORT_PASSWORD }
                 SettingRow(Icons.Rounded.TableChart, "Export as CSV", "Unencrypted spreadsheet of all transactions", Modifier.originAnchor(csvAnchor)) { popup = SettingsPopup.CSV_WARNING }
@@ -326,6 +331,7 @@ fun SettingsScreen(
 
                 Group("Organise")
                 SettingRow(Icons.Rounded.Category, "Categories", "Add, rename or archive categories", chevron = true, onClick = onCategories)
+                if (prefs.has(Feature.FAVOURITES)) SettingRow(Icons.Rounded.Star, "Favourites", "Rename, reorder or delete what you add with one tap", chevron = true, onClick = onFavourites)
 
                 if (viewModel.debugToolsAvailable) {
                     Group("Debug build only")
@@ -532,7 +538,7 @@ private fun SettingRow(
 }
 
 @Composable
-private fun PasswordPopup(
+internal fun PasswordPopup(
     visible: Boolean,
     anchor: OriginAnchor,
     title: String,

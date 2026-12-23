@@ -351,6 +351,26 @@ data class RecurringEntity(
 )
 
 /**
+ * A favourite (since 2.16): something bought or received often, added again with one tap. Ids are
+ * plain ids, not foreign keys, as a restore replaces accounts and categories.
+ */
+@Entity(tableName = "favourites")
+data class FavouriteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Shown on its button, and the note of what it adds. */
+    val name: String,
+    val type: TransactionType,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "category_id") val categoryId: Long,
+    val channel: PaymentChannel? = null,
+    val provider: PaymentProvider? = null,
+    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
  * A trip (since 2.15): its transactions are those tagged with its id. [currency] is the ISO code
  * spent in (null = rupees). Dates are ISO; [endDate] null means it's still going.
  */

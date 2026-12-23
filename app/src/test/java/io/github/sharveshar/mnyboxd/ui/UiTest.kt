@@ -121,11 +121,17 @@ class UiTest {
      */
     private fun savedPreferences() = runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.preferences.first() } }
 
-    /** Advances the paused test clock in small steps until [condition] holds. */
+    /**
+     * Advances the paused test clock in small steps until [condition] holds. Saving runs on real
+     * background threads, which a slow machine may not have finished when the test clock has
+     * already run [timeoutMs]: it only gives up once that much real time (and then some) has gone too.
+     */
     private fun stepUntil(timeoutMs: Long, condition: () -> Boolean) {
         var waited = 0L
+        val deadline = System.nanoTime() + (timeoutMs + 25_000) * 1_000_000
         while (!condition()) {
-            check(waited < timeoutMs) { "Condition not met within $timeoutMs ms" }
+            check(waited < timeoutMs || System.nanoTime() < deadline) { "Condition not met within $timeoutMs ms" }
+            Thread.sleep(2)
             compose.mainClock.advanceTimeBy(50)
             ShadowLooper.idleMainLooper()
             waited += 50

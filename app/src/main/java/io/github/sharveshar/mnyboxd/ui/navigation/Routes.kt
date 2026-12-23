@@ -73,6 +73,10 @@ import kotlinx.serialization.Serializable
 /** Settings → Features: the optional features' switches. */
 @Serializable object FeaturesRoute
 
+/** Settings → Automatic backup, and Favourites. */
+@Serializable object AutoBackupRoute
+@Serializable object FavouritesRoute
+
 /** Settings → Import from CSV. */
 @Serializable object CsvImportRoute
 

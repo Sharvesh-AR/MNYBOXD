@@ -3,6 +3,18 @@
 
 package io.github.sharveshar.mnyboxd.ui.entry
 
+import io.github.sharveshar.mnyboxd.ui.components.spokenAmount
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,7 +98,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
-internal enum class Extra { REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS }
+internal enum class Extra { REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS, FAVOURITE }
 
 /** Which extras apply to this entry, given the features switched on. */
 internal fun extrasFor(state: EntryUiState): List<Extra> {
@@ -97,6 +109,7 @@ internal fun extrasFor(state: EntryUiState): List<Extra> {
         if (Feature.REPEATING in state.features && new) add(Extra.REPEAT)
         if (Feature.CURRENCY in state.features && f.type != TransactionType.TRANSFER) { add(Extra.CURRENCY); if (state.trips.isNotEmpty() || f.tripId != null) add(Extra.TRIP) }
         if (Feature.RECEIPTS in state.features && f.type != TransactionType.TRANSFER && f.editId == null) add(Extra.RECEIPTS)
+        if (Feature.FAVOURITES in state.features && new && f.type != TransactionType.TRANSFER && !f.splitting) add(Extra.FAVOURITE)
     }
 }
 
@@ -110,6 +123,7 @@ internal fun EntryExtrasRow(state: EntryUiState, anchors: Map<Extra, OriginAncho
         extras.forEach { e ->
             item(key = e.name) {
                 val (label, on) = when (e) {
+                    Extra.FAVOURITE -> (if (f.favouriteName == null) "Favourite" else "Saved as favourite") to (f.favouriteName != null)
                     Extra.REPEAT -> (f.repeat?.let { "Repeats ${it.label.lowercase()}" } ?: "Repeat") to (f.repeat != null)
                     Extra.SPLIT -> (if (f.split.isEmpty()) "Split" else "Split · ${f.split.size + 1} people") to f.split.isNotEmpty()
                     Extra.TRIP -> (state.trips.firstOrNull { it.trip.id == f.tripId }?.trip?.name ?: "Trip") to (f.tripId != null)
@@ -117,6 +131,7 @@ internal fun EntryExtrasRow(state: EntryUiState, anchors: Map<Extra, OriginAncho
                     Extra.RECEIPTS -> (if (f.receipts.isEmpty()) "Receipt" else "${f.receipts.size} ${if (f.receipts.size == 1) "receipt" else "receipts"}") to f.receipts.isNotEmpty()
                 }
                 val icon = when (e) {
+                    Extra.FAVOURITE -> Icons.Rounded.Star
                     Extra.REPEAT -> Icons.Rounded.Repeat
                     Extra.SPLIT -> Icons.Rounded.CallSplit
                     Extra.TRIP -> Icons.Rounded.FlightTakeoff
@@ -124,6 +139,64 @@ internal fun EntryExtrasRow(state: EntryUiState, anchors: Map<Extra, OriginAncho
                     Extra.RECEIPTS -> Icons.Rounded.PhotoCamera
                 }
                 SelectChip(on, label, { onOpen(e) }, icon = icon, modifier = Modifier.originAnchor(anchors.getValue(e)))
+            }
+        }
+    }
+}
+
+/**
+ * Favourites, above everything else in Quick Add: a tap adds one straight away, touch and hold
+ * fills the form in instead, to change something first.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FavouritesRow(state: EntryUiState, enabled: Boolean, onAdd: (Long) -> Unit, onFill: (Long) -> Unit) {
+    if (state.favourites.isEmpty()) return
+    LazyRow(contentPadding = PaddingValues(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        items(state.favourites, key = { it.id }) { f ->
+            val shape = RoundedCornerShape(18.dp)
+            Row(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(shape)
+                    .background(Mnyboxd.colors.card)
+                    .combinedClickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClickLabel = "Add now",
+                        onLongClickLabel = "Change before adding",
+                        onLongClick = { onFill(f.id) },
+                        onClick = { onAdd(f.id) },
+                    )
+                    .semantics(mergeDescendants = true) { contentDescription = "Favourite: ${f.name}, ${spokenAmount(f.amountPaise)}" }
+                    .padding(horizontal = Space.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Star, contentDescription = null, tint = Mnyboxd.colors.muted, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(Space.sm))
+                Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp).clearAndSetSemantics {})
+                Spacer(Modifier.width(Space.sm))
+                Text(Money.format(f.amountPaise), style = MaterialTheme.typography.labelLarge, color = Mnyboxd.colors.muted, modifier = Modifier.clearAndSetSemantics {})
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavouritePopup(visible: Boolean, anchor: OriginAnchor, state: EntryUiState, onSet: (String?) -> Unit, onDismiss: () -> Unit) {
+    OriginPopup(visible = visible, anchor = anchor, onDismissRequest = onDismiss) {
+        val f = state.form
+        var name by remember(visible) { mutableStateOf(f.favouriteName ?: f.note.trim().take(40).ifBlank { state.categories.firstOrNull { it.id == f.categoryId }?.name.orEmpty() }) }
+        Column(Modifier.padding(Space.xl)) {
+            PopupTitle("Save as a favourite", "Next time it's one tap at the top of Quick Add, or on the Favourites widget: same amount, category and account.")
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Name") }, placeholder = { Text("e.g. Tea") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.align(Alignment.End).padding(top = Space.md)) {
+                TextButton(onClick = { onSet(null); onDismiss() }) { Text(if (f.favouriteName == null) "Cancel" else "Don't save it") }
+                TextButton(onClick = { onSet(name.trim()); onDismiss() }) { Text("Save as favourite") }
             }
         }
     }
