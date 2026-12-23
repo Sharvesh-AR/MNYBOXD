@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -311,6 +312,8 @@ import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailScreen
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailViewModel
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsScreen
+import io.github.sharveshar.mnyboxd.ui.transactions.ActivityFilter
+import io.github.sharveshar.mnyboxd.ui.transactions.ActivityRequest
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsViewModel
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.Flow
@@ -409,6 +412,9 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     val printer = remember { BillPrinter() }
     val container = LocalAppContainer.current ?: context.appContainer
     var showUpdate by remember { mutableStateOf(false) }
+    // Activity was opened from a category in Insights, so Back returns there. Any other tab ends that.
+    var backToInsights by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selectedTab) { if (selectedTab != null && selectedTab != AppTab.ACTIVITY) backToInsights = false }
     val cardsPrefs by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = io.github.sharveshar.mnyboxd.data.prefs.UserPreferences())
 
     fun openQuickAdd(route: EntryRoute) {
@@ -584,7 +590,12 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                             ProvideNavAnimatedScope(this) {
                                 InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd, showCalendar = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.CALENDAR), canShare = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECAP), onYear = if (cardsPrefs.has(Feature.YEAR)) { y -> nav.navigate(YearRoute(y)) { launchSingleTop = true } } else null,
                                     onPlaces = if (cardsPrefs.has(Feature.PLACES)) { m -> nav.navigate(PlacesRoute(m.toString())) { launchSingleTop = true } } else null,
-                                    onPlace = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } })
+                                    onPlace = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } },
+                                    onCategory = { id, span ->
+                                        ActivityRequest.filter.value = ActivityFilter(id, span)
+                                        nav.switchTab(TransactionsRoute)
+                                        backToInsights = true
+                                    })
                             }
                         }
                         quickAddDestinations(nav)
@@ -859,6 +870,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     // after the NavHost, this handler is the one the gesture reaches. It's off when
                     // there's nothing to go back to, so the system's back-to-home animation still runs.
                     BackHandler(enabled = top != null && nav.previousBackStackEntry != null) { nav.popBackStack() }
+                    BackHandler(enabled = backToInsights && top?.destination?.hasRoute(TransactionsRoute::class) == true) { nav.switchTab(InsightsRoute) }
 
                     SnackbarHost(
                         snackbar,

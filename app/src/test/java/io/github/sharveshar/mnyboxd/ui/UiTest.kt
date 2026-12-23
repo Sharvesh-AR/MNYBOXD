@@ -164,6 +164,13 @@ class UiTest {
         compose.waitForIdle()
     }
 
+    /** The + is placed once Home has been laid out, which can be a moment after launch. */
+    private fun tapAdd() {
+        val add = hasContentDescription("Add expense")
+        compose.waitUntil(5_000) { compose.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(add).performClick()
+    }
+
     @Test fun `bottom navigation reaches every tab`() {
         launchApp()
         onHome()
@@ -276,7 +283,7 @@ class UiTest {
 
     @Test fun `quick add saves an expense with the keypad`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("1").performClick()
         compose.onNodeWithContentDescription("2").performClick()
@@ -323,7 +330,7 @@ class UiTest {
 
     @Test fun `add more opens the next entry without waiting for the bill to leave`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         addFiveRupees()
         stepUntil(3_000) { !sheetOpen() }
@@ -342,7 +349,7 @@ class UiTest {
 
     @Test fun `the app stays usable under a bill, and a tap on the bill sends it off early`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         addFiveRupees()
         stepUntil(3_000) { !sheetOpen() }
@@ -364,7 +371,7 @@ class UiTest {
             stepUntil(5_000) { !savedPreferences().billsEnabled }
             compose.onNodeWithContentDescription("Back").performClick()
             onHome()
-            compose.onNodeWithContentDescription("Add expense").performClick()
+            tapAdd()
             compose.waitForIdle()
             addFiveRupees()
             // The quick confirmation in the sheet, and no bill.
@@ -441,7 +448,7 @@ class UiTest {
 
     @Test fun `quick add validation blocks empty and categoryless entries`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         sheetButton("Add Expense").performClick()
         compose.waitUntil(3_000) { compose.onAllNodesWithText("Enter an amount").fetchSemanticsNodes().isNotEmpty() }

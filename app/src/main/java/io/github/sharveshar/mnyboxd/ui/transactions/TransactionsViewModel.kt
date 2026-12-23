@@ -17,6 +17,9 @@ import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.common.Today
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -24,6 +27,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
@@ -37,6 +42,14 @@ enum class DatePreset(val label: String) {
     ALL("All time"), THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_3_MONTHS("Last 3 months"), THIS_YEAR("This year"),
     /** Any days, picked from the calendar: [TransactionsUiState.span]. */
     CUSTOM("Choose dates")
+}
+
+/** A category and dates for Activity to show, from a row in Insights. */
+data class ActivityFilter(val categoryId: Long, val span: DateSpan)
+
+/** What Activity should open on, from outside. Taken once, in place of the filters it had. */
+object ActivityRequest {
+    val filter = MutableStateFlow<ActivityFilter?>(null)
 }
 
 @Immutable
@@ -136,6 +149,25 @@ class TransactionsViewModel(
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsUiState())
+
+    private val starts = Channel<Unit>(Channel.CONFLATED)
+
+    /** Once for each [ActivityRequest]: the list starts again from the top. */
+    val fromTheTop: Flow<Unit> = starts.receiveAsFlow()
+
+    init {
+        // An account's own list shows that account whatever Insights asks for.
+        if (fixedAccountId == null) viewModelScope.launch {
+            ActivityRequest.filter.collect { f ->
+                if (f == null) return@collect
+                ActivityRequest.filter.value = null
+                clearFilters()
+                setCategory(f.categoryId)
+                setSpan(f.span)
+                starts.trySend(Unit)
+            }
+        }
+    }
 
     /** Live search text for the field (not debounced). */
     val query: StateFlow<String> = queryFlow

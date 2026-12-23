@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,7 +106,10 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
     val amountAnchor = rememberOriginAnchor()
     val tripAnchor = rememberOriginAnchor()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val list = rememberLazyListState()
+    LaunchedEffect(viewModel) { viewModel.fromTheTop.collect { list.scrollToItem(0) } }
+
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
         item(key = "title") {
             Text(
                 "Transactions",

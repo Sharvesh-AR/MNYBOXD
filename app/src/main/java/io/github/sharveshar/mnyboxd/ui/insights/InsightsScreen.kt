@@ -249,7 +249,7 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null, onPlaces: ((YearMonth) -> Unit)? = null, onPlace: (String, YearMonth) -> Unit = { _, _ -> }) {
+fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null, onPlaces: ((YearMonth) -> Unit)? = null, onPlace: (String, YearMonth) -> Unit = { _, _ -> }, onCategory: ((Long, DateSpan) -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     // Not collected, so not worked out, while Top places is switched off.
@@ -284,6 +284,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
             item(key = "span") { SpanRecapCard(s, Modifier.staggered(stagger, 0).padding(horizontal = Space.gutter, vertical = Space.sm)) }
             breakdown(
                 s.span.encode(), s.categories, s.channels, "Refunds cancelled out the spending in these dates.", stagger,
+                onCategory = onCategory?.let { open -> { id -> open(id, s.span) } },
                 places = if (spanPlaces.isEmpty()) null else { m -> SpanPlacesCard(spanPlaces, s.names, { onPlace(it, YearMonth.from(s.span.to)) }, m) },
             )
             return@LazyColumn
@@ -313,6 +314,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         if (state.hasData) {
             breakdown(
                 state.month.toString(), state.categories, state.channels, "Refunds cancelled out this month's spending.", stagger,
+                onCategory = onCategory?.let { open -> { id -> open(id, DateSpan.month(state.month)) } },
                 places = if (onPlaces == null || places == null || places.rows.isEmpty()) null
                 else { m -> TopPlacesCard(places, state.names, { onPlaces(places.month) }, { onPlace(it, places.month) }, m) },
             )
@@ -350,15 +352,17 @@ private fun LazyListScope.breakdown(
     channels: List<Pair<PaymentChannel?, Long>>,
     allRefunded: String,
     stagger: StaggerState,
+    /** Opens a category's payments. */
+    onCategory: ((Long) -> Unit)?,
     places: (@Composable (Modifier) -> Unit)?,
 ) {
     item(key = "cats") {
         SectionCard(Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter, vertical = Space.sm)) {
             Text("By category", style = MaterialTheme.typography.titleMedium)
-            Text("Tap a slice or a row to focus it", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
+            Text(if (onCategory == null) "Tap a slice or a row to focus it" else "Tap a slice to focus it, or a row to see its payments", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
             Spacer(Modifier.height(Space.lg))
             val total = categories.sumOf { it.second }
-            if (total > 0) CategoryBreakdown(categories, total, period)
+            if (total > 0) CategoryBreakdown(categories, total, period, onCategory)
             else Text(allRefunded, color = Mnyboxd.colors.muted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -382,7 +386,7 @@ private fun LazyListScope.breakdown(
  * categories get their own colour; the rest share a grey "Everything else" slice.
  */
 @Composable
-private fun CategoryBreakdown(categories: List<Pair<CategoryUi?, Long>>, total: Long, period: String) {
+private fun CategoryBreakdown(categories: List<Pair<CategoryUi?, Long>>, total: Long, period: String, onCategory: ((Long) -> Unit)?) {
     val colors = Mnyboxd.colors.chartPalette
     val other = Mnyboxd.colors.muted
     val haptics = LocalHapticFeedback.current
@@ -416,7 +420,9 @@ private fun CategoryBreakdown(categories: List<Pair<CategoryUi?, Long>>, total: 
             c?.name ?: "Uncategorised", v, total, color,
             leading = { IconBadge(CategoryIcons.forKey(c?.iconKey), color, size = 32.dp) },
             emphasised = focused == null || focused == slice,
-            onClick = { focus(if (focused == slice) null else slice) },
+            onClickLabel = if (c != null && onCategory != null) "See its payments" else null,
+            // Spending without a category can't be filtered for, so its row only stands out.
+            onClick = { if (c != null && onCategory != null) onCategory(c.id) else focus(if (focused == slice) null else slice) },
         )
     }
 }
