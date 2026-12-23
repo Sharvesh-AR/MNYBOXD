@@ -245,6 +245,21 @@ class ScreenshotTest {
         closeApp(db)
     }
 
+    /** Top places: the card in Insights, the list and one place. */
+    @Test fun capturePlaces() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        compose.onNode(tab("Insights")).performClick(); settle()
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Top places") or androidx.compose.ui.test.hasText("Top places"))
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.4f, durationMillis = 1_000) }
+        shot("places-card")
+        compose.onNodeWithText("See ", substring = true).performClick(); shot("places")
+        compose.onAllNodesWithText("Lunch").onFirst().performClick(); shot("place")
+        closeApp(db)
+    }
+
     /** The spending calendar on every shade, with something due, in both themes. */
     @Test fun captureCalendar() {
         val out = outputDir()

@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.data.db
 
+import io.github.sharveshar.mnyboxd.domain.insights.PlaceRecord
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Embedded
@@ -274,6 +275,20 @@ interface TransactionDao {
         """,
     )
     suspend fun getSpendRecords(fromMillis: Long, toMillis: Long): List<SpendRecord>
+
+    /** Every expense and refund with its note, for Top places. A refund goes with what it refunds. */
+    @Query(
+        """
+        SELECT t.id AS id, t.type AS type, t.amount_paise AS amountPaise, COALESCE(o.description, t.description) AS note,
+               CASE WHEN o.id IS NULL THEN t.category_id ELSE o.category_id END AS categoryId, t.occurred_at AS occurredAt
+        FROM transactions t LEFT JOIN transactions o ON o.id = t.refund_of_id
+        WHERE t.type IN ('EXPENSE', 'REFUND')
+        """,
+    )
+    fun observePlaceRecords(): Flow<List<PlaceRecord>>
+
+    @Query("$ROW_SELECT WHERE t.id IN (:ids) ORDER BY t.occurred_at DESC, t.id DESC")
+    fun observeRows(ids: List<Long>): Flow<List<TransactionRow>>
 
     /** Notes and their categories, newest first. */
     @Query(

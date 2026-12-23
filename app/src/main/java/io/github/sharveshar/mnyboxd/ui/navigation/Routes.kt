@@ -73,6 +73,10 @@ import kotlinx.serialization.Serializable
 /** Settings → Features: the optional features' switches. */
 @Serializable object FeaturesRoute
 
+/** Insights → Top places, starting on [month] ("2026-12"), and one of them. */
+@Serializable data class PlacesRoute(val month: String)
+@Serializable data class PlaceRoute(val key: String, val month: String)
+
 /** Settings → Automatic backup, and Favourites. */
 @Serializable object AutoBackupRoute
 @Serializable object FavouritesRoute

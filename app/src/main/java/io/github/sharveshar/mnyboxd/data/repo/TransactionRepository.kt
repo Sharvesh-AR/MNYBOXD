@@ -3,6 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.data.repo
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import io.github.sharveshar.mnyboxd.domain.insights.Places
+import io.github.sharveshar.mnyboxd.domain.insights.PlaceBook
 import androidx.room.withTransaction
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
@@ -76,6 +81,12 @@ class TransactionRepository(
         dao.observeSpendRecords(range.startMillis, range.endMillis)
 
     fun observeCount(): Flow<Int> = dao.observeCount()
+
+    /** Where the money goes, worked out from the notes of every expense. */
+    fun observePlaces(): Flow<PlaceBook> = dao.observePlaceRecords().map(Places::book).flowOn(Dispatchers.Default)
+
+    /** These transactions, newest first. */
+    fun observeRows(ids: List<Long>): Flow<List<TransactionRow>> = dao.observeRows(ids)
 
     suspend fun lastChangedAt(): Long? = dao.lastChangedAt()
 

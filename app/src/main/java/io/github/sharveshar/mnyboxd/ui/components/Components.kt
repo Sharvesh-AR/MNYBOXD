@@ -344,7 +344,7 @@ private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
 /** One transaction in a list. Amount sign and colour carry meaning; nothing else is coloured. */
 @Composable
-fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modifier = Modifier, showTime: Boolean = true) {
+fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modifier = Modifier, showTime: Boolean = true, date: String? = null) {
     val palette = Mnyboxd.colors.categoryPalette
     val (icon, tint) = when (row.type) {
         TransactionType.TRANSFER -> CategoryIcons.transfer to MaterialTheme.colorScheme.secondary
@@ -357,6 +357,8 @@ fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modi
         }
     }
     val subtitle = buildList {
+        // First, so a narrow screen never cuts it off.
+        date?.let { add(it) }
         when (row.type) {
             TransactionType.TRANSFER -> add("${row.accountName} → ${row.toAccountName.orEmpty()}")
             else -> {

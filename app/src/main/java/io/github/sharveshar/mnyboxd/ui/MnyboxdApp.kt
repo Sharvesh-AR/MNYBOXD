@@ -3,6 +3,12 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.ui.insights.PlaceViewModel
+import io.github.sharveshar.mnyboxd.ui.insights.PlaceScreen
+import io.github.sharveshar.mnyboxd.ui.insights.PlacesViewModel
+import io.github.sharveshar.mnyboxd.ui.insights.PlacesScreen
+import io.github.sharveshar.mnyboxd.ui.navigation.PlaceRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.PlacesRoute
 import io.github.sharveshar.mnyboxd.ui.settings.FavouritesViewModel
 import io.github.sharveshar.mnyboxd.ui.settings.FavouritesScreen
 import io.github.sharveshar.mnyboxd.ui.settings.AutoBackupViewModel
@@ -571,7 +577,9 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         }
                         composable<InsightsRoute> {
                             ProvideNavAnimatedScope(this) {
-                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd, showCalendar = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.CALENDAR), canShare = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECAP), onYear = if (cardsPrefs.has(Feature.YEAR)) { y -> nav.navigate(YearRoute(y)) { launchSingleTop = true } } else null)
+                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd, showCalendar = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.CALENDAR), canShare = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECAP), onYear = if (cardsPrefs.has(Feature.YEAR)) { y -> nav.navigate(YearRoute(y)) { launchSingleTop = true } } else null,
+                                    onPlaces = if (cardsPrefs.has(Feature.PLACES)) { m -> nav.navigate(PlacesRoute(m.toString())) { launchSingleTop = true } } else null,
+                                    onPlace = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } })
                             }
                         }
                         quickAddDestinations(nav)
@@ -684,6 +692,22 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onForecast = if (cardsPrefs.has(Feature.FORECAST)) { { nav.navigate(ForecastRoute) { launchSingleTop = true } } } else null,
                                 onAdd = { price, category -> openQuickAdd(EntryRoute(amountPaise = price, categoryId = category)) },
                             )
+                        }
+                        composable<PlacesRoute> {
+                            PlacesScreen(
+                                mnyboxdViewModel { c, h -> PlacesViewModel(c.repositories, h) }, onBack = { nav.popBackStack() },
+                                onOpen = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } },
+                            )
+                        }
+                        composable<PlaceRoute> { back ->
+                            val route = back.toRoute<PlaceRoute>()
+                            ProvideNavAnimatedScope(this) {
+                                PlaceScreen(
+                                    mnyboxdViewModel { c, _ -> PlaceViewModel(c.repositories, route.key, java.time.YearMonth.parse(route.month)) },
+                                    onBack = { nav.popBackStack() },
+                                    onOpenTransaction = { nav.navigate(TransactionDetailRoute(it)) },
+                                )
+                            }
                         }
                         composable<YearRoute> { back ->
                             val year = back.toRoute<YearRoute>().year

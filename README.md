@@ -74,6 +74,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Safe to spend:** how much you can spend each day for the rest of your budget, with every step of the sum shown.
 * **Budgets:** overall and per category, each per **day, week or month**. Warnings at 80% and 100%, a different amount for a special month, and months ahead planned early.
 * **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts.
+* **Top places:** where your money really goes, like "Swiggy ₹3,240, 11 times", from the notes you type. By money or by how often, with every payment and how it changes month by month.
 * **Spending calendar:** each day coloured by what you spent, with dots for bills, renewals and repeating transactions coming up.
 * **Monthly recap:** a notification on the 1st with last month at a glance, and a picture to share, with or without the amounts.
 * **Year recap:** your year as a short story in Insights, from the biggest month to no-spend days, with a picture to share, with or without the amounts.

@@ -3,6 +3,10 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import io.github.sharveshar.mnyboxd.domain.insights.PlacesReport
+import io.github.sharveshar.mnyboxd.domain.insights.Places
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -166,14 +170,21 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
         CalendarMath.events(YearMonth.parse(m), rules, subs.map { it.subscription }, accounts.map { it.account })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Where the money went in the month shown. */
+    val places: StateFlow<PlacesReport?> = combine(monthFlow, Today.date, repos.transactions.observePlaces()) { m, today, book ->
+        Places.report(book, YearMonth.parse(m), today, ZoneId.systemDefault())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun previousMonth() { handle["month"] = YearMonth.parse(monthFlow.value).minusMonths(1).toString() }
     fun nextMonth() { handle["month"] = YearMonth.parse(monthFlow.value).plusMonths(1).toString() }
 }
 
 @Composable
-fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null) {
+fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null, onPlaces: ((YearMonth) -> Unit)? = null, onPlace: (String, YearMonth) -> Unit = { _, _ -> }) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
+    // Not collected, so not worked out, while Top places is switched off.
+    val places = if (onPlaces != null) viewModel.places.collectAsStateWithLifecycle().value else null
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
@@ -216,6 +227,11 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
                     } else {
                         Text("Refunds cancelled out this month's spending.", color = Mnyboxd.colors.muted, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+            if (onPlaces != null && places != null && places.rows.isNotEmpty()) {
+                item(key = "places") {
+                    TopPlacesCard(places, state.names, { onPlaces(places.month) }, { onPlace(it, places.month) }, Modifier.staggered(stagger, 3).padding(horizontal = Space.gutter, vertical = Space.sm))
                 }
             }
             if (state.channels.isNotEmpty()) {
