@@ -3,6 +3,12 @@
 
 package io.github.sharveshar.mnyboxd
 
+import io.github.sharveshar.mnyboxd.domain.insights.BudgetWindows
+import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.Context
@@ -116,6 +122,7 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
     /** Hook for components that keep copies of what's shown (home-screen widgets). */
     var onDataReset: ((Context) -> Unit)? = null
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
         appScope.launch { databaseManager.open() }
         // An update downloaded in an earlier run has been installed or abandoned by now.
@@ -177,6 +184,26 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     throw e
                 } catch (e: Exception) {
                     // The database was closed under us (reset, restore). The next Ready state starts again.
+                }
+            }
+        }
+        // Budget alerts follow spending, budgets, the day and their own switch.
+        appScope.launch {
+            databaseManager.state.collectLatest { state ->
+                if (state !is DatabaseState.Ready) return@collectLatest
+                try {
+                    val repos = repositories
+                    combine(
+                        Today.date.flatMapLatest { day -> repos.transactions.observeSpendRecords(BudgetWindows.around(YearMonth.from(day)).range(ZoneId.systemDefault())) },
+                        repos.budgets.observeBook(),
+                        preferences.preferences.map { it.budgetAlerts }.distinctUntilChanged(),
+                    ) { _, _, _ -> }
+                        .conflate()
+                        .collect { runCatching { BudgetAlerts.sync(appContext, repos, preferences) } }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // As above: the next Ready state starts again.
                 }
             }
         }

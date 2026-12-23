@@ -17,6 +17,7 @@ import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import io.github.sharveshar.mnyboxd.data.prefs.Feature
 import io.github.sharveshar.mnyboxd.data.repo.SaveResult
 import io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn
+import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -66,6 +67,7 @@ class FavouriteAddReceiver : BroadcastReceiver() {
                 withContext(Dispatchers.Main) { Toast.makeText(app, words, Toast.LENGTH_SHORT).show() }
                 // An expense today answers Expense Check-in's question.
                 runCatching { ExpenseCheckIn.clearNotification(app) }
+                runCatching { BudgetAlerts.sync(app, app.appContainer.repositories, app.appContainer.preferences) }
                 WidgetUpdater.updateAll(app)
             } finally {
                 pending.finish()

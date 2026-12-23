@@ -80,6 +80,8 @@ class TransactionRepository(
     fun observeSpendRecords(range: TimeRange): Flow<List<SpendRecord>> =
         dao.observeSpendRecords(range.startMillis, range.endMillis)
 
+    suspend fun spendRecords(range: TimeRange): List<SpendRecord> = dao.getSpendRecords(range.startMillis, range.endMillis)
+
     fun observeCount(): Flow<Int> = dao.observeCount()
 
     /** Where the money goes, worked out from the notes of every expense. */

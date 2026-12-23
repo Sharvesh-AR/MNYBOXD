@@ -5,6 +5,7 @@ package io.github.sharveshar.mnyboxd.ui.home
 
 import io.github.sharveshar.mnyboxd.domain.insights.SafeToSpend
 import io.github.sharveshar.mnyboxd.ui.budgets.safeToSpend
+import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -116,12 +117,8 @@ class HomeViewModel(repos: Repositories, private val zone: () -> ZoneId = { Zone
 
             // Alerts are about now: each budget over the day, week or month we're in.
             val names = categories.associate { it.id to it.name }
-            val alerts = book.forMonth(current).mapNotNull { b ->
-                val window = BudgetWindows.of(b.period, today).range(zone())
-                val inWindow = records.filter { it.occurredAt in window && (b.categoryId == null || it.categoryId == b.categoryId) }
-                val s = BudgetMath.status(b.amountPaise, Insights.netSpend(inWindow))
-                if (s.level == BudgetLevel.OK) null
-                else alertFor(if (b.categoryId == null) BudgetWords.title(b.period) else "${names[b.categoryId] ?: "Category"} budget", b.period, s)
+            val alerts = BudgetAlerts.current(book, records, today, zone()).filter { it.level != BudgetLevel.OK }.map { b ->
+                alertFor(if (b.categoryId == null) BudgetWords.title(b.period) else "${names[b.categoryId] ?: "Category"} budget", b.period, b.status)
             }.sortedByDescending { it.level }
 
             HomeUiState(

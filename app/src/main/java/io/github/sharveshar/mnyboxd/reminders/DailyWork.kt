@@ -84,6 +84,8 @@ object DailyWork {
                 container.preferences.setRecapNotified(month.toString())
             }
         }
+        // MNYBOXD may be closed again as soon as this ends, before it has noticed what was just added.
+        if (notify) BudgetAlerts.sync(context, repos, container.preferences)
     }
 
     /** "November: ₹42,300 spent" and a line on how it went. */

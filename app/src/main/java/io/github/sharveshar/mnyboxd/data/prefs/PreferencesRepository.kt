@@ -90,6 +90,10 @@ data class UserPreferences(
     val checkInEnabled: Boolean = true,
     /** The last day ("2026-11-28") Expense Check-in notified or was answered "No Spending". */
     val checkInHandledDay: String? = null,
+    /** Budget alerts: a notification when a budget reaches 80%, and when it's used up. */
+    val budgetAlerts: Boolean = true,
+    /** The highest level each budget was seen at (BudgetSeen), so nothing is announced twice. */
+    val budgetSeen: String? = null,
     /** Android 13+'s notification permission has been asked for once; never asked again unprompted. */
     val notificationPermissionAsked: Boolean = false,
     /** When the last encrypted backup was saved successfully (epoch millis). */
@@ -186,6 +190,8 @@ class PreferencesRepository(private val context: Context) {
         val updateAvailable = stringPreferencesKey("update_available")
         val checkInEnabled = booleanPreferencesKey("checkin_enabled")
         val checkInHandledDay = stringPreferencesKey("checkin_handled_day")
+        val budgetAlerts = booleanPreferencesKey("budget_alerts")
+        val budgetSeen = stringPreferencesKey("budget_alerts_seen")
         val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
         val lastBackupAt = longPreferencesKey("last_backup_at")
         val dataSafetyShownAt = longPreferencesKey("data_safety_shown_at")
@@ -252,6 +258,8 @@ class PreferencesRepository(private val context: Context) {
                 updateAvailable = p[Keys.updateAvailable],
                 checkInEnabled = p[Keys.checkInEnabled] ?: true,
                 checkInHandledDay = p[Keys.checkInHandledDay],
+                budgetAlerts = p[Keys.budgetAlerts] ?: true,
+                budgetSeen = p[Keys.budgetSeen],
                 notificationPermissionAsked = p[Keys.notificationPermissionAsked] ?: false,
                 lastBackupAt = p[Keys.lastBackupAt],
                 dataSafetyShownAt = p[Keys.dataSafetyShownAt],
@@ -339,6 +347,8 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setAutoUpdateCheck(enabled: Boolean) = context.dataStore.edit { it[Keys.autoUpdateCheck] = enabled }
     suspend fun setCheckInEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.checkInEnabled] = enabled }
     suspend fun setCheckInHandledDay(day: String) = context.dataStore.edit { it[Keys.checkInHandledDay] = day }
+    suspend fun setBudgetAlerts(on: Boolean) = context.dataStore.edit { it[Keys.budgetAlerts] = on }
+    suspend fun setBudgetSeen(seen: String) = context.dataStore.edit { it[Keys.budgetSeen] = seen }
     suspend fun setNotificationPermissionAsked() = context.dataStore.edit { it[Keys.notificationPermissionAsked] = true }
     suspend fun setLastBackupAt(millis: Long) = context.dataStore.edit { it[Keys.lastBackupAt] = millis }
     suspend fun setDataSafetyShownAt(millis: Long) = context.dataStore.edit { it[Keys.dataSafetyShownAt] = millis }

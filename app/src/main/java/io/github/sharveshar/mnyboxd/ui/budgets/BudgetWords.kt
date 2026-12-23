@@ -4,6 +4,7 @@
 package io.github.sharveshar.mnyboxd.ui.budgets
 
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 
 /** How budgets talk about their period, in one place so every screen says it the same way. */
@@ -20,6 +21,24 @@ object BudgetWords {
 
     /** " today" or " this week" after an amount; nothing for a monthly budget, whose month is on screen. */
     fun nowSuffix(period: BudgetPeriod) = if (period == BudgetPeriod.MONTHLY) "" else " ${now(period)}"
+
+    /** "Monthly budget", "Food & Dining budget" or "Daily Food & Dining budget"; [category] null is the overall one. */
+    fun name(category: String?, period: BudgetPeriod) = when {
+        category == null -> title(period)
+        period == BudgetPeriod.MONTHLY -> "$category budget"
+        else -> "${period.label} $category budget"
+    }
+
+    /** "Food & Dining budget is 85% used" or "Weekly budget is used up (104%)". */
+    fun reached(category: String?, period: BudgetPeriod, level: BudgetLevel, percentUsed: Int) =
+        name(category, period) + if (level == BudgetLevel.EXCEEDED) " is used up ($percentUsed%)" else " is $percentUsed% used"
+
+    /** "₹450 left this week", "Nothing left today" or "Over by ₹40 this month". */
+    fun left(period: BudgetPeriod, remainingPaise: Long) = when {
+        remainingPaise < 0 -> "Over by ${Money.format(-remainingPaise)} ${now(period)}"
+        remainingPaise == 0L -> "Nothing left ${now(period)}"
+        else -> "${Money.format(remainingPaise)} left ${now(period)}"
+    }
 
     /** "Every day", "Every week", "Every month". */
     fun every(period: BudgetPeriod) = "Every ${period.unit}"

@@ -1103,13 +1103,8 @@ private fun VoiceBanner(transcript: String, issues: List<String>, onDismiss: () 
  */
 @Composable
 internal fun BudgetAlertText(a: io.github.sharveshar.mnyboxd.data.repo.BudgetAlert) {
-    val who = when {
-        a.categoryName == null -> io.github.sharveshar.mnyboxd.ui.budgets.BudgetWords.title(a.period)
-        a.period == io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod.MONTHLY -> "${a.categoryName} budget"
-        else -> "${a.period.label} ${a.categoryName} budget"
-    }
     Text(
-        if (a.level == BudgetLevel.EXCEEDED) "$who is used up (${a.percentUsed}%)" else "$who is ${a.percentUsed}% used",
+        io.github.sharveshar.mnyboxd.ui.budgets.BudgetWords.reached(a.categoryName, a.period, a.level, a.percentUsed),
         color = if (a.level == BudgetLevel.EXCEEDED) Mnyboxd.colors.negative else Mnyboxd.colors.warning,
         style = MaterialTheme.typography.bodyMedium,
         textAlign = TextAlign.Center,

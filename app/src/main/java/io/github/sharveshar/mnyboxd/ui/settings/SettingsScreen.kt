@@ -107,6 +107,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -185,10 +186,6 @@ fun SettingsScreen(
             }
         }
     }
-    fun setCheckIn(on: Boolean) {
-        scope.launch { ExpenseCheckIn.setEnabled(context, on) }
-        if (on && !notificationsAllowed) allowNotifications()
-    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -260,15 +257,10 @@ fun SettingsScreen(
                 SettingRow(Icons.Rounded.Widgets, "Home-screen widgets", "Quick Add, Add income, monthly overview and spending trend", chevron = true, onClick = onWidgets)
 
                 Group("Notifications")
-                SwitchRow(
-                    Icons.Rounded.Notifications,
-                    "Expense Check-in",
-                    if (prefs.checkInEnabled && !notificationsAllowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them."
-                    else "Get a daily reminder to record expenses.",
-                    checked = prefs.checkInEnabled,
-                    // While Android blocks notifications, the row fixes that and only the toggle switches it off.
-                    onSwitch = { setCheckIn(it) },
-                ) { if (prefs.checkInEnabled && !notificationsAllowed) allowNotifications() else setCheckIn(it) }
+                NotificationSwitch(Icons.Rounded.Notifications, "Expense Check-in", "Get a daily reminder to record expenses.", prefs.checkInEnabled, notificationsAllowed, ::allowNotifications) { on ->
+                    scope.launch { ExpenseCheckIn.setEnabled(context, on) }
+                }
+                NotificationSwitch(Icons.Rounded.DonutLarge, "Budget alerts", "When a budget reaches 80%, and when it's used up", prefs.budgetAlerts, notificationsAllowed, ::allowNotifications) { viewModel.setBudgetAlerts(it) }
 
                 Group("Credit cards")
                 SwitchRow(
@@ -482,6 +474,22 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+/** One of MNYBOXD's own notifications. While Android blocks them, the row fixes that and only the toggle switches it off. */
+@Composable
+private fun NotificationSwitch(icon: ImageVector, title: String, summary: String, on: Boolean, allowed: Boolean, onAllow: () -> Unit, onSet: (Boolean) -> Unit) {
+    fun set(value: Boolean) {
+        onSet(value)
+        if (value && !allowed) onAllow()
+    }
+    SwitchRow(
+        icon,
+        title,
+        if (on && !allowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them." else summary,
+        checked = on,
+        onSwitch = ::set,
+    ) { if (on && !allowed) onAllow() else set(it) }
 }
 
 @Composable
