@@ -32,10 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.AccountEntity
@@ -48,6 +51,7 @@ import io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus
 import io.github.sharveshar.mnyboxd.domain.recurring.RepeatMath
 import io.github.sharveshar.mnyboxd.ui.components.SectionCard
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
+import io.github.sharveshar.mnyboxd.ui.theme.MnyboxdPalette
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -105,8 +109,26 @@ object CalendarMath {
 }
 
 /**
- * The month as a calendar: each day coloured by how much was spent (darker is more), a dot where
- * something is due. Tap a day to see it.
+ * A day's colours. Each step's fill stays clear of the middle greys, and the date takes whichever
+ * of the theme's two text colours stands out more on it, so it reads in every theme.
+ */
+object CalendarColors {
+    private val STRENGTH = listOf(0f, 0.12f, 0.26f, 0.64f, 0.96f)
+
+    fun fill(level: Int, p: MnyboxdPalette): Color = p.accent.copy(alpha = STRENGTH[level]).compositeOver(p.surface)
+    fun date(level: Int, p: MnyboxdPalette): Color = fill(level, p).let { f -> if (contrast(p.text, f) >= contrast(p.onAccent, f)) p.text else p.onAccent }
+
+    fun contrast(a: Color, b: Color): Float {
+        val (x, y) = a.luminance() to b.luminance()
+        return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+    }
+}
+
+private val DayShape = RoundedCornerShape(12.dp)
+
+/**
+ * The month as a calendar: each day coloured by how much was spent, a dot where something is due.
+ * Tap a day to see it.
  */
 @Composable
 fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, events: Map<LocalDate, List<CalendarEvent>>, modifier: Modifier = Modifier) {
@@ -115,77 +137,101 @@ fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, 
     var picked by rememberSaveable(month) { mutableStateOf(if (YearMonth.from(today) == month) today.dayOfMonth else 0) }
     SectionCard(modifier) {
         Text("Calendar", style = MaterialTheme.typography.titleMedium)
-        Text("Darker days had more spending · a dot is something due", style = MaterialTheme.typography.bodySmall, color = c.muted)
         Spacer(Modifier.height(Space.md))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DayOfWeek.entries.forEach { d ->
                 Text(
-                    d.getDisplayName(TextStyle.NARROW, Locale.ENGLISH),
-                    style = MaterialTheme.typography.labelSmall, color = c.muted,
-                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    d.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                    style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, softWrap = false,
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                 )
             }
         }
-        Spacer(Modifier.height(Space.xs))
-        CalendarMath.weeks(month).forEach { week ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                week.forEach { day ->
-                    Box(Modifier.weight(1f).aspectRatio(1f).padding(vertical = 2.dp)) {
-                        if (day != null) {
-                            val i = day.dayOfMonth - 1
-                            val level = levels.getOrElse(i) { 0 }
-                            val future = day > today
-                            val fill = if (level == 0) c.card else c.accent.copy(alpha = 0.18f + 0.2f * level).compositeOver(MaterialTheme.colorScheme.surface)
-                            val bg by animateColorAsState(fill, label = "day")
-                            val due = events[day].orEmpty()
-                            val selected = picked == day.dayOfMonth
-                            Box(
-                                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg)
-                                    .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp)) else Modifier)
-                                    .clickable { picked = day.dayOfMonth }
-                                    .semantics {
-                                        this.selected = selected
-                                        contentDescription = day.format(DateTimeFormatter.ofPattern("d MMMM")) + ", " +
-                                            (if (daily.getOrElse(i) { 0 } > 0) "spent ${Money.format(daily[i])}" else "no spending") +
-                                            (if (due.isNotEmpty()) ", ${due.size} due" else "")
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    day.dayOfMonth.toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal,
-                                    color = when {
-                                        level >= 3 -> Color.White
-                                        future -> c.muted
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                                if (due.isNotEmpty()) {
-                                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(if (level >= 3) Color.White else c.warning))
-                                }
-                            }
+        Spacer(Modifier.height(Space.sm))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CalendarMath.weeks(month).forEach { week ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    week.forEach { day ->
+                        if (day == null) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            Day(
+                                day, levels.getOrElse(day.dayOfMonth - 1) { 0 }, daily.getOrElse(day.dayOfMonth - 1) { 0 }, today,
+                                due = events[day].orEmpty().size, selected = picked == day.dayOfMonth, modifier = Modifier.weight(1f),
+                            ) { picked = day.dayOfMonth }
                         }
                     }
                 }
             }
         }
+        Spacer(Modifier.height(Space.md))
+        Legend()
         if (picked in 1..month.lengthOfMonth()) {
             val day = month.atDay(picked)
             val spent = daily.getOrElse(picked - 1) { 0 }
-            Spacer(Modifier.height(Space.md))
-            Column {
+            Spacer(Modifier.height(Space.lg))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.palette.hairline))
+            Spacer(Modifier.height(Space.lg))
+            Text(
+                day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) + if (day <= today) " · " + (if (spent > 0) "spent ${Money.format(spent)}" else "nothing spent") else "",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            events[day].orEmpty().forEach { e ->
                 Text(
-                    day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) + if (day <= today) " · " + (if (spent > 0) "spent ${Money.format(spent)}" else "nothing spent") else "",
-                    style = MaterialTheme.typography.titleSmall,
+                    "• ${e.text}" + (e.paise?.let { " · ${Money.format(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium, color = c.muted,
                 )
-                events[day].orEmpty().forEach { e ->
-                    Text(
-                        "• ${e.text}" + (e.paise?.let { " · ${Money.format(it)}" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium, color = c.muted,
-                    )
-                }
             }
         }
+    }
+}
+
+/** One day. The ring of the picked day sits outside the fill, so it shows on every shade. */
+@Composable
+private fun Day(day: LocalDate, level: Int, spent: Long, today: LocalDate, due: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = Mnyboxd.colors.palette
+    val fill by animateColorAsState(CalendarColors.fill(level, p), label = "day")
+    val date = if (level == 0 && day > today) p.textMuted else CalendarColors.date(level, p)
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .clip(DayShape)
+            .then(if (selected) Modifier.border(2.dp, p.text, DayShape) else Modifier)
+            .clickable(onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = (if (day == today) "Today, " else "") + day.format(DateTimeFormatter.ofPattern("d MMMM")) + ", " +
+                    (if (spent > 0) "spent ${Money.format(spent)}" else "no spending") +
+                    (if (due > 0) ", $due due" else "")
+            }
+            .padding(if (selected) 4.dp else 0.dp)
+            .clip(if (selected) RoundedCornerShape(8.dp) else DayShape)
+            .background(fill),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            day.dayOfMonth.toString(),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (day == today) FontWeight.Bold else FontWeight.Medium,
+            textDecoration = if (day == today) TextDecoration.Underline else null,
+            color = date, maxLines = 1, softWrap = false,
+        )
+        if (due > 0) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (selected) 1.dp else 4.dp).size(5.dp).clip(CircleShape).background(if (level >= 3) date else p.warning))
+        }
+    }
+}
+
+@Composable
+private fun Legend() {
+    val p = Mnyboxd.colors.palette
+    @Composable fun Word(text: String) = Text(text, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Word("Spent less")
+        (1..4).forEach { Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(CalendarColors.fill(it, p))) }
+        Word("more")
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(5.dp).clip(CircleShape).background(p.warning))
+        Word("Something due")
     }
 }

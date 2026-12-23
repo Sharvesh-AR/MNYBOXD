@@ -245,6 +245,22 @@ class ScreenshotTest {
         closeApp(db)
     }
 
+    /** The spending calendar on every shade, with something due, in both themes. */
+    @Test fun captureCalendar() {
+        val out = outputDir()
+        val month = java.time.YearMonth.of(2026, 12)
+        val daily = (1..31).map { d -> if (d > 24 || d % 6 == 0) 0L else (d * 7 % 23 + 1) * 100_00L }
+        val events = listOf(5, 9, 28).associate { month.atDay(it) to listOf(io.github.sharveshar.mnyboxd.ui.insights.CalendarEvent("Netflix renews", 649_00)) }
+        compose.setContent {
+            MnyboxdTheme(dark = dark) {
+                androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                    io.github.sharveshar.mnyboxd.ui.insights.SpendingCalendarCard(month, daily, month.atDay(24), events)
+                }
+            }
+        }
+        for (d in listOf(true, false)) { dark = d; settle(); compose.captureScreen().savePng(File(out, "calendar-$d.png")) }
+    }
+
     /** Favourites in Quick Add and in Settings, the category guess, and Automatic backup. */
     @Test fun captureQuickScreens() {
         val out = outputDir()
