@@ -143,13 +143,17 @@ class AccountEditViewModel(
         if (id != null) {
             val a = repos.accounts.getById(id) ?: return
             val signed = a.openingBalancePaise
-            val opening = if (a.type == AccountType.CREDIT_CARD) BalanceCalculator.outstanding(signed) else signed
+            // Fixing a balance can take a starting amount to the other side of zero. This field can't
+            // show that, so it's left empty, and saving keeps the amount unless something is typed.
+            val opening = if (a.type == AccountType.CREDIT_CARD) BalanceCalculator.outstanding(signed) else signed.coerceAtLeast(0)
+            val text = if (opening == 0L) "" else AmountInput.fromPaise(opening).text
+            savedHandle["loadedAmount"] = text
             update(
                 form.value.copy(
                     name = a.name,
                     institution = a.institution,
                     type = a.type,
-                    amountText = if (opening == 0L) "" else AmountInput.fromPaise(opening).text,
+                    amountText = text,
                     linkedAccountId = a.linkedAccountId,
                     creditLimitText = a.creditLimitPaise?.let { AmountInput.fromPaise(it).text }.orEmpty(),
                     colorIndex = a.colorIndex,
@@ -223,7 +227,7 @@ class AccountEditViewModel(
         if (f.creditLimitText.isNotBlank() && limit == null) { form.value = f.copy(error = "Enter a valid credit limit"); return }
         form.value = f.copy(busy = true)
         viewModelScope.launch {
-            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex, f.statementDay, f.dueDay, f.billReminders)
+            val input = AccountInput(f.name, f.institution, f.type, amount, f.linkedAccountId, limit, f.colorIndex, f.statementDay, f.dueDay, f.billReminders, keepOpening = id != null && f.amountText == savedHandle.get<String>("loadedAmount"))
             val r = if (id == null) repos.accounts.create(input) else repos.accounts.update(id, input)
             when (r) {
                 is WriteResult.Ok -> _events.send(AccountEditEvent.Done)

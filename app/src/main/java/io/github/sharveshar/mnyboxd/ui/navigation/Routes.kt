@@ -122,6 +122,8 @@ data class EntryRoute(
     val amountPaise: Long = 0L,
     /** The expense category to start with (0 = none). */
     val categoryId: Long = 0L,
+    /** A transaction to add again, dated now (0 = none): the form starts filled in from it. */
+    val copyOf: Long = 0L,
 )
 
 @Serializable data class TransactionDetailRoute(val id: Long)

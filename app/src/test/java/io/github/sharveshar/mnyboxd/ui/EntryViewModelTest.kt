@@ -331,4 +331,41 @@ class EntryViewModelTest {
         assertEquals(category("food"), third.form().categoryId)
         assertEquals("only filled in", 2, runBlocking { db.transactionDao().getAll() }.size)
     }
+
+    private fun copyOf(id: Long) = newVm(handle().also { it["copyOf"] = id }).awaitReady()
+
+    @Test fun `add again fills in a new entry dated now and leaves the old one alone`() {
+        val food = category("food")
+        val old = System.currentTimeMillis() - 40L * 24 * 60 * 60 * 1000
+        val id = runBlocking {
+            (repos.transactions.save(TransactionDraft(TransactionType.EXPENSE, 320_00, sbi, categoryId = food, channel = PaymentChannel.UPI, provider = PaymentProvider.PHONEPE, description = "Haircut", occurredAt = old), "old") as SaveResult.Saved).id
+        }
+        val vm = copyOf(id)
+        assertNull("a new entry, not an edit", vm.form().editId)
+        assertEquals("nothing is saved yet", 1, runBlocking { db.transactionDao().getAll() }.size)
+        vm.saveAndAwait()
+        val (first, second) = runBlocking { db.transactionDao().getAll() }
+        assertEquals(old, first.occurredAt)
+        assertTrue(second.occurredAt > System.currentTimeMillis() - 60_000)
+        assertEquals(first.copy(id = 0, occurredAt = 0, createdAt = 0, updatedAt = 0, clientRef = ""), second.copy(id = 0, occurredAt = 0, createdAt = 0, updatedAt = 0, clientRef = ""))
+    }
+
+    @Test fun `add again leaves an archived account to choose`() {
+        val id = runBlocking { (repos.transactions.save(TransactionDraft(TransactionType.EXPENSE, 100_00, sbi, categoryId = category("food"), channel = PaymentChannel.UPI, occurredAt = System.currentTimeMillis()), "x") as SaveResult.Saved).id }
+        runBlocking { repos.accounts.setArchived(sbi, true) }
+        val f = copyOf(id).form()
+        assertNull(f.accountId)
+        assertEquals("100", f.amountText)
+    }
+
+    @Test fun `past notes are offered while typing, and picking one files it as before`() {
+        spent("Swiggy", "shopping")
+        val vm = newVm().awaitReady()
+        runBlocking { withTimeout(5_000) { while (!vm.state.value.hasNotes) { ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(20) } } }
+        vm.note("sw")
+        assertEquals(listOf("Swiggy"), vm.state.value.noteSuggestions)
+        vm.note("Swiggy")
+        assertEquals(emptyList<String>(), vm.state.value.noteSuggestions)
+        assertEquals(category("shopping"), vm.form().categoryId)
+    }
 }

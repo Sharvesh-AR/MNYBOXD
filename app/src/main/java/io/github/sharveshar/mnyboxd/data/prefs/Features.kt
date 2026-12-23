@@ -18,6 +18,7 @@ enum class Feature(val key: String, val default: Boolean, val title: String, val
     PLACES("places", true, "Top places", "Where your money really goes, like Swiggy or tea, from the notes you type. In Insights"),
     FAVOURITES("favourites", true, "Favourites", "Save what you add often, like tea or a bus ticket, and add it with one tap in Quick Add or from a widget"),
     SMART_CATEGORY("smart_category", true, "Smart category", "Picks the category from your note, the way you filed it before. Worked out only on this phone"),
+    NOTE_SUGGESTIONS("note_suggestions", true, "Note suggestions", "Offers notes you've typed before as you type, so \"sw\" is enough for \"Swiggy\""),
     AFFORD("afford", true, "Can I afford this?", "Check a price against your balance, budgets, goals and what's coming up"),
     FORECAST("forecast", true, "Money forecast", "Your balance over the next 30 days, with a warning on Home before it runs low"),
     YEAR("year", true, "Year recap", "Your year as a story in Insights, ready to share"),

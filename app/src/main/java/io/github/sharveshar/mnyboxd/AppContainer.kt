@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 /** Repositories bound to one open database instance. */
 class Repositories(db: MnyboxdDatabase, receiptsDir: java.io.File? = null) {
     val accounts = AccountRepository(db)
+    val balances = io.github.sharveshar.mnyboxd.data.repo.BalanceFixer(db)
     val categories = CategoryRepository(db)
     val transactions = TransactionRepository(db)
     val budgets = BudgetRepository(db)

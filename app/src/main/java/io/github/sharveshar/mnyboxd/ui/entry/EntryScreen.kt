@@ -521,6 +521,8 @@ fun EntryScreen(
                                     }
                                 }
                             }
+                            // Above the field, where the keyboard can't cover them.
+                            if (state.hasNotes) NoteSuggestionsRow(state.noteSuggestions, viewModel::setNote)
                             OutlinedTextField(
                                 value = f.note,
                                 onValueChange = viewModel::setNote,

@@ -212,7 +212,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         }
         if (showCalendar && !state.loading && state.daily.isNotEmpty()) {
             item(key = "calendar") {
-                SpendingCalendarCard(state.month, state.daily, state.today, events, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm))
+                SpendingCalendarCard(state.month, state.daily, state.today, events, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm), onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
             }
         }
         if (state.hasData) {

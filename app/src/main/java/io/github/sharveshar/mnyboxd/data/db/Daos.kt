@@ -84,6 +84,19 @@ interface AccountDao {
     )
     fun observeWithBalances(): Flow<List<AccountWithBalance>>
 
+    /** One account's current balance; the same sum as [observeWithBalances]. */
+    @Query(
+        """
+        SELECT a.opening_balance_paise
+          + COALESCE((SELECT SUM(CASE WHEN t.type IN ('INCOME', 'REFUND') THEN t.amount_paise ELSE -t.amount_paise END)
+                      FROM transactions t WHERE t.account_id = a.id), 0)
+          + COALESCE((SELECT SUM(t.amount_paise) FROM transactions t
+                      WHERE t.to_account_id = a.id AND t.type = 'TRANSFER'), 0)
+        FROM accounts a WHERE a.id = :id
+        """,
+    )
+    suspend fun balanceOf(id: Long): Long?
+
     @Query("SELECT * FROM accounts ORDER BY is_archived, sort_order, id")
     suspend fun getAll(): List<AccountEntity>
 

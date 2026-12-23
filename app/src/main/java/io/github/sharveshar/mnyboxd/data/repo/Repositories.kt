@@ -39,6 +39,8 @@ data class AccountInput(
     val statementDay: Int? = null,
     val dueDay: Int? = null,
     val billReminders: Boolean = true,
+    /** Editing: the opening amount wasn't touched, so it stays exactly as it is, below zero included. */
+    val keepOpening: Boolean = false,
 )
 
 class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -> Long = System::currentTimeMillis) {
@@ -82,7 +84,7 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
                 name = clean(input.name),
                 institution = clean(input.institution),
                 type = input.type,
-                openingBalancePaise = signedOpening(input),
+                openingBalancePaise = if (input.keepOpening && existing.type == input.type) existing.openingBalancePaise else signedOpening(input),
                 linkedAccountId = input.linkedAccountId.takeIf { input.type == AccountType.DEBIT_CARD },
                 creditLimitPaise = input.creditLimitPaise.takeIf { input.type == AccountType.CREDIT_CARD },
                 colorIndex = input.colorIndex.coerceIn(0, 9),

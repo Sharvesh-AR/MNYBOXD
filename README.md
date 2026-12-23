@@ -59,6 +59,8 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Quick Add:** a sheet with a big keypad, your most used categories, and the account you used last already picked. Expense, income or transfer.
 * **Favourites:** save what you add often, like tea or a bus ticket, and add it with one tap in Quick Add or from a widget. Touch and hold to change it first.
 * **Smart category:** type "Swiggy" and it picks the category you used last time. Worked out only on your phone, and you can always pick another.
+* **Note suggestions:** type "sw" and tap "Swiggy". Notes you've used before are offered as you type.
+* **Add again:** open anything you added before and add it again, dated today, with changes if you want.
 * **Calculator built in:** type `1200 + 45 × 2` on the keypad and it saves the result. The sum stays above it so you can check it.
 * **Split with friends:** equally or by amount, paid by you or a friend. Only your share counts as spending; the rest shows in Lent & borrowed until it's paid back.
 * **Receipt photos:** take one or pick it from the gallery. It's kept only on your phone, made smaller, and without the location the camera saved.
@@ -95,6 +97,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 
 * **Every kind of account:** savings, current, cash, wallets, debit cards and credit cards, with your net worth and card dues.
 * **Made for how India pays:** UPI, cards, cash and net banking. A UPI payment comes out of your bank once; a debit card uses its linked account; paying a credit card bill is a transfer, not spending twice.
+* **Fix balance:** when your bank says something else, type the real balance. The difference is counted as spending or income, or only the balance is fixed.
 * **Refunds**, full or partial, undo the original expense.
 * **Exact to the paisa**, and a double tap never saves twice.
 

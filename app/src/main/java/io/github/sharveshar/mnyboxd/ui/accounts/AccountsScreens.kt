@@ -3,6 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.ui.accounts
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.FlowRow
+import io.github.sharveshar.mnyboxd.ui.components.rememberOriginAnchor
+import io.github.sharveshar.mnyboxd.ui.components.originAnchor
+import io.github.sharveshar.mnyboxd.data.repo.WriteResult
 import io.github.sharveshar.mnyboxd.ui.components.HIDDEN_SPOKEN
 import io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances
 import io.github.sharveshar.mnyboxd.ui.common.netWorth
@@ -91,10 +96,14 @@ data class AccountsUiState(val loading: Boolean = true, val accounts: List<Accou
     val netWorth get() = accounts.netWorth()
 }
 
-class AccountsViewModel(repos: Repositories) : ViewModel() {
+class AccountsViewModel(private val repos: Repositories) : ViewModel() {
     val state: StateFlow<AccountsUiState> = repos.accounts.observeWithBalances()
         .map { AccountsUiState(false, AccountUi.from(it)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    /** Null when it worked, or why it didn't. */
+    suspend fun fixBalance(account: AccountUi, actualPaise: Long, record: Boolean, clientRef: String): String? =
+        (repos.balances.fix(account.id, actualPaise, account.balancePaise, record, clientRef) as? WriteResult.Rejected)?.reason
 }
 
 @Composable
@@ -210,6 +219,7 @@ private fun AccountRow(a: AccountUi, onClick: () -> Unit, modifier: Modifier = M
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AccountDetailScreen(
     accountId: Long,
@@ -227,6 +237,9 @@ fun AccountDetailScreen(
     val tx by transactionsViewModel.state.collectAsStateWithLifecycle()
     val a = accounts.accounts.firstOrNull { it.id == accountId }
     val hidden = LocalHideBalances.current
+    var fixing by rememberSaveable { mutableStateOf(false) }
+    val fixAnchor = rememberOriginAnchor()
+    if (a != null) FixBalancePopup(fixing, fixAnchor, a, hidden, accountsViewModel) { fixing = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(Space.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
@@ -289,10 +302,14 @@ fun AccountDetailScreen(
                     AnimatedVisibility(!a.archived) {
                         Column {
                             Spacer(Modifier.height(Space.lg))
-                            FilledTonalButton(onClick = onAddHere, modifier = Modifier.sharedContainer("entry-account-add", 24)) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Spacer(Modifier.width(Space.sm))
-                                Text("Add transaction")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                                FilledTonalButton(onClick = onAddHere, modifier = Modifier.sharedContainer("entry-account-add", 24)) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(Modifier.width(Space.sm))
+                                    Text("Add transaction")
+                                }
+                                // A debit card's balance is its bank's.
+                                if (a.type != AccountType.DEBIT_CARD) OutlinedButton(onClick = { fixing = true }, modifier = Modifier.originAnchor(fixAnchor)) { Text("Fix balance") }
                             }
                         }
                     }

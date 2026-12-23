@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import io.github.sharveshar.mnyboxd.ui.components.MonthSwitcher
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,12 +132,15 @@ private val DayShape = RoundedCornerShape(12.dp)
  * Tap a day to see it.
  */
 @Composable
-fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, events: Map<LocalDate, List<CalendarEvent>>, modifier: Modifier = Modifier) {
+fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, events: Map<LocalDate, List<CalendarEvent>>, modifier: Modifier = Modifier, onPrevious: (() -> Unit)? = null, onNext: () -> Unit = {}) {
     val c = Mnyboxd.colors
     val levels = CalendarMath.levels(daily)
     var picked by rememberSaveable(month) { mutableStateOf(if (YearMonth.from(today) == month) today.dayOfMonth else 0) }
     SectionCard(modifier) {
-        Text("Calendar", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Calendar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (onPrevious != null) MonthSwitcher(month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)), onPrevious, onNext, canGoNext = month < YearMonth.from(today))
+        }
         Spacer(Modifier.height(Space.md))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DayOfWeek.entries.forEach { d ->

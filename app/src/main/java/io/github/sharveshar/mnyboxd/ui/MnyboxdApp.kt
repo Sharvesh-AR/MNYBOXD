@@ -590,6 +590,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onBack = { nav.popBackStack() },
                                     onEdit = { openQuickAdd(EntryRoute(editId = it)) },
                                     onRefund = { openQuickAdd(EntryRoute(refundOf = it)) },
+                                    onAddAgain = { openQuickAdd(EntryRoute(copyOf = it)) },
                                     onOpen = { nav.navigate(TransactionDetailRoute(it)) },
                                 )
                             }

@@ -260,6 +260,28 @@ class ScreenshotTest {
         closeApp(db)
     }
 
+    /** Fix balance, Add again, note suggestions and an earlier month in the calendar. */
+    @Test fun captureEveryday() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        compose.onNode(tab("Insights")).performClick(); settle()
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasText("Calendar"))
+        compose.onAllNodes(hasContentDescription("Previous month")).onLast().performClick(); shot("calendar-previous")
+        compose.onNode(tab("Accounts")).performClick(); settle()
+        compose.onAllNodes(hasContentDescription("HDFC Savings", substring = true)).onFirst().performClick(); shot("account")
+        compose.onAllNodes(hasContentDescription("Lunch", substring = true)).onFirst().performClick(); shot("add-again")
+        compose.onNodeWithContentDescription("Back").performClick(); settle()
+        compose.onNodeWithContentDescription("Back").performClick(); settle()
+        entry = EntryViewModel(container.repositories, container.preferences, SavedStateHandle())
+        sheet = true
+        settle()
+        compose.onAllNodesWithText("Details").onLast().performScrollTo().performClick(); settle()
+        compose.onAllNodesWithText("Add a note").onLast().performScrollTo().performTextInput("m"); shot("note-suggestions")
+        closeApp(db)
+    }
+
     /** The spending calendar on every shade, with something due, in both themes. */
     @Test fun captureCalendar() {
         val out = outputDir()

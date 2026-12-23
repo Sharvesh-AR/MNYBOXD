@@ -3,6 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.entry
 
+import io.github.sharveshar.mnyboxd.data.repo.BalanceFixer
+import io.github.sharveshar.mnyboxd.domain.insights.NoteSuggestions
+import io.github.sharveshar.mnyboxd.domain.insights.KnownNote
 import io.github.sharveshar.mnyboxd.domain.insights.CategoryGuess
 import io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository
 import io.github.sharveshar.mnyboxd.data.repo.FavouriteInput
@@ -144,6 +147,10 @@ data class EntryUiState(
     val people: List<String> = emptyList(),
     /** Favourites of the kind being added, ready to add with one tap. */
     val favourites: List<FavouriteEntity> = emptyList(),
+    /** Notes typed before that fit what's being typed now. */
+    val noteSuggestions: List<String> = emptyList(),
+    /** There are notes to suggest, so their row keeps its place while typing. */
+    val hasNotes: Boolean = false,
 ) {
     val isEdit get() = form.editId != null
     val isRefund get() = form.type == TransactionType.REFUND && form.refundOf != null
@@ -200,6 +207,7 @@ class EntryViewModel(
     private val favouritesFlow = repos.favourites.observeUsable()
     /** Past notes and their categories, for Smart category. Read once per Quick Add. */
     private var noted: List<NotedCategory> = emptyList()
+    private val knownNotes = MutableStateFlow<List<KnownNote>>(emptyList())
     private var smartCategory = true
     /** A favourite is being added: it mustn't change which account the next entry starts on. */
     private var addingFavourite = false
@@ -211,7 +219,7 @@ class EntryViewModel(
         // Recently used order is read once per Quick Add: saving must not reshuffle the chips
         // behind the confirmation. The next Quick Add picks up the new order.
         combine(categoriesFlow, repos.categories.observeRecentlyUsed(TransactionType.EXPENSE).take(1), repos.categories.observeRecentlyUsed(TransactionType.INCOME).take(1)) { c, re, ri -> Triple(c, re, ri) },
-        combine(errors, saving, refundInfo, loadFailed, combine(prefs.preferences, tripsFlow, people, favouritesFlow) { p, t, pe, fa -> listOf(Feature.entries.filter(p::has).toSet(), t, pe, fa) }) { e, s, r, l, more -> listOf(e, s, r, l) + more },
+        combine(errors, saving, refundInfo, loadFailed, combine(prefs.preferences, tripsFlow, people, favouritesFlow, knownNotes) { p, t, pe, fa, kn -> listOf(Feature.entries.filter(p::has).toSet(), t, pe, fa, kn) }) { e, s, r, l, more -> listOf(e, s, r, l) + more },
     ) { f, accountRows, (cats, recentExpense, recentIncome), misc ->
         @Suppress("UNCHECKED_CAST") val errs = misc[0] as List<ValidationError>
         @Suppress("UNCHECKED_CAST") val refund = misc[2] as Pair<Long?, String?>
@@ -219,6 +227,7 @@ class EntryViewModel(
         @Suppress("UNCHECKED_CAST") val tripList = misc[5] as List<TripSummary>
         @Suppress("UNCHECKED_CAST") val peopleList = misc[6] as List<String>
         @Suppress("UNCHECKED_CAST") val favourites = misc[7] as List<FavouriteEntity>
+        @Suppress("UNCHECKED_CAST") val known = (misc[8] as List<KnownNote>).takeIf { Feature.NOTE_SUGGESTIONS in features }.orEmpty()
         val allAccounts = AccountUi.from(accountRows)
         val visibleAccounts = allAccounts.filter { !it.archived || it.id == f.accountId || it.id == f.toAccountId }
         val kind = if (f.type == TransactionType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
@@ -240,13 +249,20 @@ class EntryViewModel(
             trips = tripList,
             people = peopleList,
             favourites = if (Feature.FAVOURITES in features && f.editId == null && f.refundOf == null) favourites.filter { it.type == f.type } else emptyList(),
+            noteSuggestions = NoteSuggestions.suggest(f.note, f.type, f.categoryId, known),
+            hasNotes = known.any { it.type == f.type },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntryUiState(form = form.value))
 
     init {
         if (!form.value.initialized) viewModelScope.launch { initialise() } else if (form.value.refundOf != null) viewModelScope.launch { loadRefundInfo(form.value.refundOf!!) }
         viewModelScope.launch { runCatching { people.value = repos.loans.people() } }
-        viewModelScope.launch { runCatching { noted = repos.transactions.notedCategories() } }
+        viewModelScope.launch {
+            runCatching {
+                noted = repos.transactions.notedCategories().filter { it.note != BalanceFixer.NOTE }
+                knownNotes.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { NoteSuggestions.known(noted) }
+            }
+        }
     }
 
     private suspend fun initialise() {
@@ -291,6 +307,23 @@ class EntryViewModel(
                     refundOf = original.id,
                 )
                 loadRefundInfo(original.id)
+            }
+            // Add again: the same thing, dated now. What's archived since is left to choose.
+            route.copyOf > 0 -> {
+                val t = repos.transactions.getById(route.copyOf)
+                if (t == null || t.type == TransactionType.REFUND) { loadFailed.value = true; return }
+                val active = accounts.filter { !it.archived }.map { it.id }.toSet()
+                val account = (t.instrumentAccountId ?: t.accountId).takeIf { it in active }
+                f = f.copy(
+                    type = t.type,
+                    amountText = AmountInput.fromPaise(t.amountPaise).text,
+                    categoryId = t.categoryId?.takeIf { id -> categoriesFlow.first().any { it.id == id && !it.archived } },
+                    accountId = account,
+                    toAccountId = t.toAccountId?.takeIf { it in active },
+                    channel = t.channel.takeIf { account != null },
+                    provider = t.provider.takeIf { account != null },
+                    note = t.description,
+                )
             }
             // A subscription payment the user marked as paid: their expense, filled in from it. The
             // payment's own key as client_ref means it can only ever be saved once.

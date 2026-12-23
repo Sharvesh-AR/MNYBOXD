@@ -182,6 +182,17 @@ internal fun FavouritesRow(state: EntryUiState, enabled: Boolean, onAdd: (Long) 
     }
 }
 
+/** Notes typed before. The row keeps its height, so the field under it doesn't jump while typing. */
+@Composable
+internal fun NoteSuggestionsRow(notes: List<String>, onPick: (String) -> Unit) {
+    LazyRow(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(notes, key = { it }) { n -> SelectChip(false, n, { onPick(n) }) }
+    }
+}
+
 @Composable
 internal fun FavouritePopup(visible: Boolean, anchor: OriginAnchor, state: EntryUiState, onSet: (String?) -> Unit, onDismiss: () -> Unit) {
     OriginPopup(visible = visible, anchor = anchor, onDismissRequest = onDismiss) {
