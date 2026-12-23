@@ -68,6 +68,7 @@ class SettingsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setSecureScreen(enabled: Boolean) = viewModelScope.launch { prefs.setSecureScreen(enabled) }
     fun setBudgetAlerts(on: Boolean) = viewModelScope.launch { prefs.setBudgetAlerts(on) }
+    fun setLoanReminders(on: Boolean) = viewModelScope.launch { prefs.setLoanReminders(on) }
     fun setBillsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBillsEnabled(enabled) }
     fun setBillBalance(on: Boolean) = viewModelScope.launch { prefs.setBillBalance(on) }
     fun setBillSpeed(speed: BillSpeed) = viewModelScope.launch { prefs.setBillSpeed(speed) }

@@ -448,6 +448,11 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     nav.navigate(SubscriptionsRoute) { launchSingleTop = true }
                     nav.navigate(SubscriptionDetailRoute(r.id)) { launchSingleTop = true }
                 }
+                is LaunchRequest.OpenLoan -> {
+                    nav.switchTab(BudgetsRoute)
+                    nav.navigate(LoansRoute) { launchSingleTop = true }
+                    nav.navigate(LoanDetailRoute(r.id)) { launchSingleTop = true }
+                }
             }
         }
     }

@@ -108,6 +108,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -261,6 +262,7 @@ fun SettingsScreen(
                     scope.launch { ExpenseCheckIn.setEnabled(context, on) }
                 }
                 NotificationSwitch(Icons.Rounded.DonutLarge, "Budget alerts", "When a budget reaches 80%, and when it's used up", prefs.budgetAlerts, notificationsAllowed, ::allowNotifications) { viewModel.setBudgetAlerts(it) }
+                NotificationSwitch(Icons.Rounded.Handshake, "Lent & borrowed reminders", "The day before money is due, and on the day", prefs.loanReminders, notificationsAllowed, ::allowNotifications) { viewModel.setLoanReminders(it) }
 
                 Group("Credit cards")
                 SwitchRow(

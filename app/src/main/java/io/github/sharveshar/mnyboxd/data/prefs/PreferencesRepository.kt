@@ -94,6 +94,10 @@ data class UserPreferences(
     val budgetAlerts: Boolean = true,
     /** The highest level each budget was seen at (BudgetSeen), so nothing is announced twice. */
     val budgetSeen: String? = null,
+    /** Lent & borrowed: a reminder the day before a loan is due, and on the day. */
+    val loanReminders: Boolean = true,
+    /** The latest reminder sent for each loan (LoanReminded). */
+    val loansReminded: String? = null,
     /** Android 13+'s notification permission has been asked for once; never asked again unprompted. */
     val notificationPermissionAsked: Boolean = false,
     /** When the last encrypted backup was saved successfully (epoch millis). */
@@ -192,6 +196,8 @@ class PreferencesRepository(private val context: Context) {
         val checkInHandledDay = stringPreferencesKey("checkin_handled_day")
         val budgetAlerts = booleanPreferencesKey("budget_alerts")
         val budgetSeen = stringPreferencesKey("budget_alerts_seen")
+        val loanReminders = booleanPreferencesKey("loan_reminders")
+        val loansReminded = stringPreferencesKey("loans_reminded")
         val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
         val lastBackupAt = longPreferencesKey("last_backup_at")
         val dataSafetyShownAt = longPreferencesKey("data_safety_shown_at")
@@ -260,6 +266,8 @@ class PreferencesRepository(private val context: Context) {
                 checkInHandledDay = p[Keys.checkInHandledDay],
                 budgetAlerts = p[Keys.budgetAlerts] ?: true,
                 budgetSeen = p[Keys.budgetSeen],
+                loanReminders = p[Keys.loanReminders] ?: true,
+                loansReminded = p[Keys.loansReminded],
                 notificationPermissionAsked = p[Keys.notificationPermissionAsked] ?: false,
                 lastBackupAt = p[Keys.lastBackupAt],
                 dataSafetyShownAt = p[Keys.dataSafetyShownAt],
@@ -349,6 +357,8 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCheckInHandledDay(day: String) = context.dataStore.edit { it[Keys.checkInHandledDay] = day }
     suspend fun setBudgetAlerts(on: Boolean) = context.dataStore.edit { it[Keys.budgetAlerts] = on }
     suspend fun setBudgetSeen(seen: String) = context.dataStore.edit { it[Keys.budgetSeen] = seen }
+    suspend fun setLoanReminders(on: Boolean) = context.dataStore.edit { it[Keys.loanReminders] = on }
+    suspend fun setLoansReminded(sent: String) = context.dataStore.edit { it[Keys.loansReminded] = sent }
     suspend fun setNotificationPermissionAsked() = context.dataStore.edit { it[Keys.notificationPermissionAsked] = true }
     suspend fun setLastBackupAt(millis: Long) = context.dataStore.edit { it[Keys.lastBackupAt] = millis }
     suspend fun setDataSafetyShownAt(millis: Long) = context.dataStore.edit { it[Keys.dataSafetyShownAt] = millis }

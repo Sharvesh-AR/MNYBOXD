@@ -258,6 +258,19 @@
         </receiver>
 
         <!--
+          Lent & borrowed reminders (2.19+): the same pattern, one inexact alarm set again after the
+          system broadcasts below. Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".reminders.LoanReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
+        <!--
           Credit card bill reminders and "Mark as paid" from a reminder: the same pattern again, one
           inexact alarm set after the system broadcasts below. Uses the permissions above; nothing new.
         -->

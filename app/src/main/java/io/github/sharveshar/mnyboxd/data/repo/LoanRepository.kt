@@ -70,6 +70,8 @@ class LoanRepository(
 
     fun observeAll(): Flow<List<LoanRow>> = dao.observeAll()
 
+    suspend fun getAll(): List<LoanRow> = dao.observeAll().first()
+
     fun observe(id: Long): Flow<LoanRow?> = dao.observe(id)
 
     /** Shares of the split expense whose client_ref is [ref]. */

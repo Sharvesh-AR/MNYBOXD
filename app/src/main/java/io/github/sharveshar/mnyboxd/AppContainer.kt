@@ -5,6 +5,7 @@ package io.github.sharveshar.mnyboxd
 
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetWindows
 import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
+import io.github.sharveshar.mnyboxd.reminders.LoanReminders
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
 import java.time.YearMonth
@@ -184,6 +185,22 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     throw e
                 } catch (e: Exception) {
                     // The database was closed under us (reset, restore). The next Ready state starts again.
+                }
+            }
+        }
+        // Lent & borrowed reminders follow every change to loans and repayments, and their own switch.
+        appScope.launch {
+            databaseManager.state.collectLatest { state ->
+                if (state !is DatabaseState.Ready) return@collectLatest
+                try {
+                    val loans = repositories.loans
+                    combine(loans.observeAll(), preferences.preferences.map { it.loanReminders }.distinctUntilChanged()) { rows, _ -> rows }
+                        .conflate()
+                        .collect { rows -> runCatching { LoanReminders.sync(appContext, loans, preferences, deliver = false, loans = rows) } }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // As above: the next Ready state starts again.
                 }
             }
         }
