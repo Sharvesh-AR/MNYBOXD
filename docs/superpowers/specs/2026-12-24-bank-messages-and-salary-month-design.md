@@ -63,7 +63,9 @@ roadmap.
 * In the messages app: hold a message, *Share*, *MNYBOXD*. Selected text from an email works the same.
 * Quick Add shows a strip with the message (never stored) and "Check the details, then save."
 * **Kinds.** Spent or sent is an expense. Received or credited is income. Cash from an ATM is a
-  transfer to Cash. A payment received on a credit card is a transfer to that card.
+  transfer to Cash, and cash paid in is one from Cash. A payment received on a credit card is a
+  transfer to that card. When a message names two of the user's own accounts, it's a transfer
+  between them and not spending. *(my call)*
 * **Not a payment yet.** For a one-time password, a declined payment, a request or a reminder, the
   strip says so in a warning colour. What was found is still filled in, in case the reading is wrong.
   *(my call)*
