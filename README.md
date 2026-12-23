@@ -74,13 +74,13 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 
 * **Home:** your balance, today's spending, your budget, this week and your latest transactions. Pick any month to look back; the bell lists budgets close to their limit.
 * **Safe to spend:** how much you can spend each day for the rest of your budget, with every step of the sum shown.
-* **Budgets:** overall and per category, each per **day, week or month**. Warnings at 80% and 100%, a different amount for a special month, and months ahead planned early.
-* **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts.
+* **Budgets:** overall and per category, each per **day, week or month**. A notification at 80% and again when one is used up, a different amount for a special month, and months ahead planned early.
+* **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts. Tap a category to see the payments behind it, or choose any dates and see what they come to.
 * **Top places:** where your money really goes, like "Swiggy ₹3,240, 11 times", from the notes you type. By money or by how often, with every payment and how it changes month by month.
 * **Spending calendar:** each day coloured by what you spent, with dots for bills, renewals and repeating transactions coming up.
 * **Monthly recap:** a notification on the 1st with last month at a glance, and a picture to share, with or without the amounts.
 * **Year recap:** your year as a short story in Insights, from the biggest month to no-spend days, with a picture to share, with or without the amounts.
-* **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, date, amount range or trip; swipe to delete, with Undo.
+* **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, any dates, amount range or trip; swipe to delete, with Undo.
 
 ### Plan ahead
 
@@ -90,7 +90,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Trips (optional):** group a holiday's spending, set a budget, and pay in the local currency at the rate you type. Totals in rupees and in that currency.
 * **Savings goals:** save for a phone, a trip or a rainy day, with a target date and how much to put aside each month.
 * **Subscriptions:** Netflix, phone plans and other bills: what's due in the next 30 days and what they cost you a month and a year. Reminders if you want them, and a payment history.
-* **Lent & borrowed:** who owes you and whom you owe, with part repayments and due dates. It never counts as spending or income.
+* **Lent & borrowed:** who owes you and whom you owe, with part repayments and due dates, and a reminder the day before and on the day. It never counts as spending or income.
 * **Credit cards (optional):** switch them on in Settings. Each card gets its statement and due days, the bill worked out from what you recorded (or the amount on your statement), spending this cycle and the limit left. Reminders when the bill is ready, before it's due and if it's overdue, a Home pop-up, and a warning near the limit. Every part can be switched off.
 
 ### Money that adds up
@@ -179,7 +179,7 @@ cd MNYBOXD
 Setup, architecture, signing and releases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); libraries and their licences in [DEPENDENCIES.md](DEPENDENCIES.md).
 Found a bug or have an idea? [Open an issue](https://github.com/Sharvesh-AR/MNYBOXD/issues). For a security problem, please follow [SECURITY.md](SECURITY.md) instead.
 
-**On the list:** custom date ranges and more languages.
+**On the list:** adding a payment by sharing your bank's message, a month that starts on your salary day, and more languages.
 
 ## Licence
 

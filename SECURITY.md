@@ -110,16 +110,14 @@ No custom algorithms.
 | Permission | Why | When |
 |---|---|---|
 | `RECORD_AUDIO` | Voice expense entry via Android's `SpeechRecognizer`. | Requested only when the user first taps the microphone, after an in-app explanation. Everything works if it is denied. |
+| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` when Home is opened (at most every 15 minutes) and every ~6 hours in the background for the update notification (2.14.1+; once a day while open before; can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
+| `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
+| `POST_NOTIFICATIONS` | Expense Check-in (2.10+); reminders for subscriptions (2.11+), credit cards (2.14+) and money lent or borrowed (2.19+); repeating transactions and the monthly recap (2.15+); a warning when an automatic backup couldn't be written (2.16+); budget alerts (2.19+). | Expense Check-in: at most one notification a day, about 7 PM, only on a day with no expense recorded. Repeating transactions: what was added that morning, or what waits for a yes. Monthly recap: once, early in the month. Lent & borrowed: about 9 AM the day before a loan is due, and again on the day. Budget alerts: once when a budget reaches 80%, and once when it's used up. All of it is worked out on the phone. Each kind has its own Android notification channel, so any one of them can be switched off in the phone's settings; most also have a switch in MNYBOXD. Android 13+ asks once; Settings never prompts again after a refusal. |
+| `RECEIVE_BOOT_COMPLETED` | Expense Check-in; the morning run (2.15+); the reminders above that wait for a day. | Sets the inexact alarms again after the phone restarts. No exact-alarm permission. |
+| `USE_BIOMETRIC` | App lock (2.15+). | Lets the user unlock with fingerprint or face through Android's own `BiometricPrompt`, if they switch it on. MNYBOXD never sees biometric data. A normal permission: no prompt. |
 
 Library-declared: `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is a signature-level permission
 added by AndroidX Core to protect its own runtime receivers; it grants nothing to other apps.
-
-| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` when Home is opened (at most every 15 minutes) and every ~6 hours in the background for the update notification (2.14.1+; once a day while open before; can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
-| `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
-
-| `POST_NOTIFICATIONS` | Expense Check-in (2.10+); repeating transactions and the monthly recap (2.15+). | Expense Check-in: at most one notification a day, about 7 PM, only on a day with no expense recorded. Repeating transactions: what was added that morning, or what waits for a yes. Monthly recap: once, early in the month. Android 13+ asks once; Settings never prompts again after a refusal. |
-| `RECEIVE_BOOT_COMPLETED` | Expense Check-in; the morning run (2.15+). | Sets the inexact 7 PM and 7 AM alarms again after the phone restarts. No exact-alarm permission. |
-| `USE_BIOMETRIC` | App lock (2.15+). | Lets the user unlock with fingerprint or face through Android's own `BiometricPrompt`, if they switch it on. MNYBOXD never sees biometric data. A normal permission: no prompt. |
 
 MNYBOXD does **not** request location, contacts, SMS, phone, camera, storage, overlay, exact-alarm or
 device-admin permissions. A receipt photo is taken by the phone's camera app (`ACTION_IMAGE_CAPTURE`,
@@ -197,22 +195,25 @@ installing 2.7 over it removes the service.
 
 | Component | Exported | Protection |
 |---|---|---|
-| `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account id; data is ignored. Nothing is ever saved without user confirmation. |
+| `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account, subscription or loan id, which only opens that page; data is ignored. Nothing is ever saved without user confirmation. |
 | `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income; extras and data are ignored. |
 | `QuickAddTileService` | Yes | Requires `BIND_QUICK_SETTINGS_TILE` (system only). Uses an immutable `PendingIntent`. |
 | `QuickAddLauncherActivity` | Only through its alias, which is **disabled by default** | Optional "Add expense" app-list entry the user can switch on in Settings. No UI; ignores its intent and opens Quick Add. Own empty task affinity. |
-
-The three activity aliases keep the entry-point names from before the app was renamed (listed in
-`StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
-the update. An alias adds no entry point of its own: it opens the activity it names.
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
 | Room `MultiInstanceInvalidationService`, AndroidX Startup provider | No | Not exported. |
 | `FavouritesWidget` (2.16+) | Yes | Home-screen widget, like the others: receives only the system's widget broadcasts. |
 | `FavouriteAddReceiver` (2.16+) | No | A tap on the Favourites widget, through MNYBOXD's own immutable PendingIntent. Adds that favourite; refuses while App lock is on. |
 | `AutoBackupJob` (2.16+) | No | Runs the automatic backup. Requires `android.permission.BIND_JOB_SERVICE` (system only). |
 | `ExpenseCheckInReceiver` | No | Expense Check-in's alarm and No Spending button (MNYBOXD's own immutable PendingIntents), and the restart, app-update and time-zone broadcasts after which the alarm is set again. |
+| `SubscriptionReminderReceiver` (2.11+), `LoanReminderReceiver` (2.19+) | No | The payment and Lent & borrowed reminders: each one's own alarm (an immutable PendingIntent), and the restart, app-update and time broadcasts after which it is set again. |
+| `CardReminderReceiver` (2.14+) | No | The same for credit card bills, plus *Mark as paid* on a reminder: MNYBOXD's own immutable PendingIntent, for one card and one statement. |
+| `WidgetRefreshReceiver` | No | Redraws the widgets just after midnight, from MNYBOXD's own alarm. |
 | `DailyWorkReceiver` (2.15+) | No | The 7 AM morning run (repeating transactions, monthly recap) from MNYBOXD's own immutable PendingIntent, and the restart, app-update and time broadcasts after which the alarm is set again. |
 | `FileProvider` (`<package>.updates`) | No | Grants one-off access to three cache folders only: a downloaded update (`cache/updates`) for Android's installer, an empty file in `cache/camera` for the camera app to write a receipt photo into, and the recap picture the user chose to share (`cache/shared`). |
+
+The three activity aliases keep the entry-point names from before the app was renamed (listed in
+`StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
+the update. An alias adds no entry point of its own: it opens the activity it names.
 
 ## Voice input and privacy
 

@@ -263,9 +263,13 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
-            // As tall as the month switcher, so nothing moves when it goes.
-            Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Insights", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
+            // As tall as the month switcher, so nothing moves when it goes. With large text on a narrow phone the switcher takes a line of its own.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg).heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Insights", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 if (picked == null) MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = !state.isCurrentMonth)
             }
         }
