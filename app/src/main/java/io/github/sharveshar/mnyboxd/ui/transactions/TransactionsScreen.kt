@@ -74,6 +74,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import kotlinx.coroutines.launch
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.common.Today
+import io.github.sharveshar.mnyboxd.ui.components.DateSpanPopup
 import io.github.sharveshar.mnyboxd.ui.components.EmptyState
 import io.github.sharveshar.mnyboxd.ui.components.OriginAnchor
 import io.github.sharveshar.mnyboxd.ui.components.OriginPopup
@@ -86,13 +88,14 @@ import io.github.sharveshar.mnyboxd.ui.theme.AmountStyle
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 
-private enum class FilterPopup { NONE, TYPE, CATEGORY, ACCOUNT, DATE, AMOUNT, TRIP }
+private enum class FilterPopup { NONE, TYPE, CATEGORY, ACCOUNT, DATE, CALENDAR, AMOUNT, TRIP }
 
 @Composable
 fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: PaddingValues, onOpen: (Long) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val deleteWithUndo = rememberDeleteWithUndo()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val today by Today.date.collectAsStateWithLifecycle()
     var popup by rememberSaveable { mutableStateOf(FilterPopup.NONE) }
     val typeAnchor = rememberOriginAnchor()
     val categoryAnchor = rememberOriginAnchor()
@@ -141,7 +144,7 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
                     SelectChip(state.accountId != null, state.accounts.firstOrNull { it.id == state.accountId }?.name ?: "Account", { popup = FilterPopup.ACCOUNT }, Modifier.originAnchor(accountAnchor))
                 }
                 item {
-                    SelectChip(state.datePreset != DatePreset.ALL, state.datePreset.takeIf { it != DatePreset.ALL }?.label ?: "Date", { popup = FilterPopup.DATE }, Modifier.originAnchor(dateAnchor))
+                    SelectChip(state.dateLabel != null, state.dateLabel ?: "Date", { popup = FilterPopup.DATE }, Modifier.originAnchor(dateAnchor))
                 }
                 item {
                     SelectChip(state.amountLabel != null, state.amountLabel ?: "Amount", { popup = FilterPopup.AMOUNT }, Modifier.originAnchor(amountAnchor))
@@ -187,9 +190,14 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
     OptionPopup(popup == FilterPopup.ACCOUNT, accountAnchor, "Account", { popup = FilterPopup.NONE },
         listOf("All accounts" to (state.accountId == null)) + state.accounts.map { it.name to (state.accountId == it.id) },
     ) { i -> viewModel.setAccount(if (i == 0) null else state.accounts[i - 1].id) }
-    OptionPopup(popup == FilterPopup.DATE, dateAnchor, "Date", { popup = FilterPopup.NONE },
+    // Choosing "Choose dates" has already moved on to the calendar by the time this list closes.
+    OptionPopup(popup == FilterPopup.DATE, dateAnchor, "Date", { if (popup == FilterPopup.DATE) popup = FilterPopup.NONE },
         DatePreset.entries.map { it.label to (state.datePreset == it) },
-    ) { i -> viewModel.setPreset(DatePreset.entries[i]) }
+    ) { i -> DatePreset.entries[i].let { if (it == DatePreset.CUSTOM) popup = FilterPopup.CALENDAR else viewModel.setPreset(it) } }
+    DateSpanPopup(popup == FilterPopup.CALENDAR, dateAnchor, state.span, today, { popup = FilterPopup.NONE }) {
+        viewModel.setSpan(it)
+        popup = FilterPopup.NONE
+    }
     OptionPopup(popup == FilterPopup.TRIP, tripAnchor, "Trip", { popup = FilterPopup.NONE },
         listOf("All transactions" to (state.tripId == null)) + state.trips.map { it.name to (state.tripId == it.id) },
     ) { i -> viewModel.setTrip(if (i == 0) null else state.trips[i - 1].id) }

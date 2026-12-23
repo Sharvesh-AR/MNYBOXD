@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sharveshar.mnyboxd.core.time.CalendarMonthGrid
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.core.time.SelectableRange
 import io.github.sharveshar.mnyboxd.ui.theme.Space
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
@@ -77,6 +78,8 @@ private val spokenDate = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy")
  * selected). Days outside [range] are dimmed and can't be picked. Every month shows six rows, so
  * changing month slides the grid without any layout jump; cells shrink on narrow screens but
  * the highlight is always a perfect circle with the number centred.
+ *
+ * With a [span], both its ends are filled circles and the days between them are tinted.
  */
 @Composable
 fun CalendarPicker(
@@ -86,6 +89,7 @@ fun CalendarPicker(
     onSelect: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
     locale: Locale = Locale.getDefault(),
+    span: DateSpan? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     var shownMonth by rememberSaveable { mutableStateOf(YearMonth.from(selected).toString()) }
@@ -151,7 +155,8 @@ fun CalendarPicker(
                                             DayCell(
                                                 date = date,
                                                 size = circle,
-                                                selected = date == selected,
+                                                selected = if (span == null) date == selected else date == span.from || date == span.to,
+                                                between = span != null && date in span,
                                                 today = date == today,
                                                 enabled = date in range,
                                                 onClick = {
@@ -173,9 +178,9 @@ fun CalendarPicker(
 }
 
 @Composable
-private fun DayCell(date: LocalDate, size: androidx.compose.ui.unit.Dp, selected: Boolean, today: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun DayCell(date: LocalDate, size: androidx.compose.ui.unit.Dp, selected: Boolean, between: Boolean, today: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = Mnyboxd.colors
-    val fill by animateColorAsState(if (selected) c.accent else Color.Transparent, spring(stiffness = 700f), label = "dayFill")
+    val fill by animateColorAsState(if (selected) c.accent else if (between) c.accent.copy(alpha = 0.16f) else Color.Transparent, spring(stiffness = 700f), label = "dayFill")
     val text by animateColorAsState(
         when {
             selected -> c.onAccent

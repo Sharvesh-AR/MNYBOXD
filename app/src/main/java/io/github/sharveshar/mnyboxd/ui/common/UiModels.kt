@@ -4,6 +4,7 @@
 package io.github.sharveshar.mnyboxd.ui.common
 
 import androidx.compose.runtime.Immutable
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.data.db.AccountWithBalance
 import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.domain.ledger.BalanceCalculator
@@ -84,6 +85,22 @@ object Formats {
     val dateTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy · h:mm a", Locale.ENGLISH)
     val date: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+
+    /** "24 Dec", or "24 Dec 2025" in another year. */
+    fun day(date: LocalDate, today: LocalDate): String = date.format(if (date.year == today.year) dayMonth else this.date)
+
+    /** "24 Dec", "1–24 Dec", "28 Nov – 3 Dec", "28 Dec 2025 – 3 Jan 2026", or "December 2026" for all of a month. */
+    fun span(span: DateSpan, today: LocalDate): String {
+        val (from, to) = span
+        span.wholeMonth?.let { return it.format(monthYear) }
+        return when {
+            from == to -> day(to, today)
+            from.year != to.year -> "${from.format(date)} – ${to.format(date)}"
+            from.month == to.month -> "${from.dayOfMonth}–${day(to, today)}"
+            else -> "${from.format(dayMonth)} – ${day(to, today)}"
+        }
+    }
 
     fun relativeDay(date: LocalDate, today: LocalDate): String = when (date) {
         today -> "Today"

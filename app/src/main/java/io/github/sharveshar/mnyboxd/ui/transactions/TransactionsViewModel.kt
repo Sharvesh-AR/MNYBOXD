@@ -26,13 +26,17 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
 enum class DatePreset(val label: String) {
-    ALL("All time"), THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_3_MONTHS("Last 3 months"), THIS_YEAR("This year")
+    ALL("All time"), THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_3_MONTHS("Last 3 months"), THIS_YEAR("This year"),
+    /** Any days, picked from the calendar: [TransactionsUiState.span]. */
+    CUSTOM("Choose dates")
 }
 
 @Immutable
@@ -47,6 +51,10 @@ data class TransactionsUiState(
     val accountId: Long? = null,
     val categoryId: Long? = null,
     val datePreset: DatePreset = DatePreset.ALL,
+    /** The days picked, with [DatePreset.CUSTOM]. */
+    val span: DateSpan? = null,
+    /** What the dates shown are called; null for all time. */
+    val dateLabel: String? = null,
     val accounts: List<AccountUi> = emptyList(),
     val categories: List<CategoryUi> = emptyList(),
     val totalCount: Int = 0,
@@ -78,25 +86,28 @@ class TransactionsViewModel(
     private val typeFlow = handle.getStateFlow<String?>(KEY_TYPE, null)
     private val accountFlow = handle.getStateFlow<Long?>(KEY_ACCOUNT, fixedAccountId)
     private val categoryFlow = handle.getStateFlow<Long?>(KEY_CATEGORY, null)
-    private val presetFlow = handle.getStateFlow(KEY_PRESET, DatePreset.ALL.name)
+    /** A preset's name, or the days picked (DateSpan.encode): one value, so the two never disagree. */
+    private val datesFlow = handle.getStateFlow(KEY_PRESET, DatePreset.ALL.name)
     private val tripFlow = handle.getStateFlow<Long?>(KEY_TRIP, null)
     private val minFlow = handle.getStateFlow<Long?>(KEY_MIN, null)
     private val maxFlow = handle.getStateFlow<Long?>(KEY_MAX, null)
 
     private data class Extra(val tripId: Long?, val min: Long?, val max: Long?)
-    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val today: LocalDate, val extra: Extra = Extra(null, null, null))
+    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val span: DateSpan?, val today: LocalDate, val extra: Extra = Extra(null, null, null))
 
     private val criteria = combine(
         // Typed text is debounced; an empty query (first load, cleared search) applies immediately.
         queryFlow.debounce { if (it.isEmpty()) 0L else 180L }.distinctUntilChanged(),
         typeFlow, accountFlow, categoryFlow,
-        combine(presetFlow, Today.date, combine(tripFlow, minFlow, maxFlow, ::Extra)) { p, t, e -> Triple(p, t, e) },
-    ) { q, t, a, c, (p, today, extra) ->
-        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, runCatching { DatePreset.valueOf(p) }.getOrDefault(DatePreset.ALL), today, extra)
+        combine(datesFlow, Today.date, combine(tripFlow, minFlow, maxFlow, ::Extra)) { d, t, e -> Triple(d, t, e) },
+    ) { q, t, a, c, (dates, today, extra) ->
+        val span = DateSpan.parse(dates)
+        val preset = if (span != null) DatePreset.CUSTOM else DatePreset.entries.firstOrNull { it.name == dates && it != DatePreset.CUSTOM } ?: DatePreset.ALL
+        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, preset, span, today, extra)
     }
 
     val state: StateFlow<TransactionsUiState> = criteria.flatMapLatest { cr ->
-        val (from, to) = range(cr.preset, cr.today)
+        val (from, to) = range(cr.preset, cr.span, cr.today)
         combine(
             repos.transactions.observeFiltered(TransactionFilter(cr.type, cr.accountId, cr.categoryId, from, to, cr.query, cr.extra.tripId, cr.extra.min, cr.extra.max), LIMIT),
             repos.accounts.observeWithBalances().map(AccountUi::from),
@@ -112,6 +123,8 @@ class TransactionsViewModel(
                 accountId = cr.accountId,
                 categoryId = cr.categoryId,
                 datePreset = cr.preset,
+                span = cr.span,
+                dateLabel = cr.span?.let { Formats.span(it, cr.today) } ?: cr.preset.takeIf { it != DatePreset.ALL }?.label,
                 accounts = accounts,
                 categories = cats.map(CategoryUi::from),
                 totalCount = rows.size,
@@ -131,7 +144,9 @@ class TransactionsViewModel(
     fun setType(t: TransactionType?) { handle[KEY_TYPE] = t?.name }
     fun setAccount(id: Long?) { if (fixedAccountId == null) handle[KEY_ACCOUNT] = id }
     fun setCategory(id: Long?) { handle[KEY_CATEGORY] = id }
-    fun setPreset(p: DatePreset) { handle[KEY_PRESET] = p.name }
+    /** For [DatePreset.CUSTOM] use [setSpan], which says which days. */
+    fun setPreset(p: DatePreset) { if (p != DatePreset.CUSTOM) handle[KEY_PRESET] = p.name }
+    fun setSpan(span: DateSpan) { handle[KEY_PRESET] = span.encode() }
     fun setTrip(id: Long?) { handle[KEY_TRIP] = id }
     /** Amount range; ends swap if given the wrong way round. */
     fun setAmountRange(min: Long?, max: Long?) {
@@ -143,12 +158,13 @@ class TransactionsViewModel(
         setQuery(""); setType(null); setAccount(null); setCategory(null); setPreset(DatePreset.ALL); setTrip(null); setAmountRange(null, null)
     }
 
-    private fun range(p: DatePreset, today: LocalDate): Pair<Long, Long> {
+    private fun range(p: DatePreset, span: DateSpan?, today: LocalDate): Pair<Long, Long> {
         val z = zone()
         fun start(d: LocalDate) = d.atStartOfDay(z).toInstant().toEpochMilli()
         val month = YearMonth.from(today)
         return when (p) {
             DatePreset.ALL -> 0L to Long.MAX_VALUE
+            DatePreset.CUSTOM -> span?.let { TimeRange.span(it, z) }.let { r -> if (r == null) 0L to Long.MAX_VALUE else r.startMillis to r.endMillis }
             DatePreset.THIS_MONTH -> start(month.atDay(1)) to start(month.plusMonths(1).atDay(1))
             DatePreset.LAST_MONTH -> start(month.minusMonths(1).atDay(1)) to start(month.atDay(1))
             DatePreset.LAST_3_MONTHS -> start(month.minusMonths(2).atDay(1)) to start(month.plusMonths(1).atDay(1))

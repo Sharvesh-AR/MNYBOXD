@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import java.time.Instant
@@ -35,6 +36,8 @@ data class TimeRange(val startMillis: Long, val endMillis: Long) {
         )
 
         fun day(date: LocalDate, zone: ZoneId) = days(date, 1, zone)
+
+        fun span(span: DateSpan, zone: ZoneId) = days(span.from, span.days, zone)
     }
 }
 
