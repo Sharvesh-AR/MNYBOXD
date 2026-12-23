@@ -426,6 +426,8 @@ fun EntryScreen(
                         VoiceBanner(f.voiceTranscript.orEmpty(), f.voiceIssues.map { it.message }, onDismiss = viewModel::dismissVoiceBanner)
                     }
 
+                    AnimatedVisibility(f.message != null) { MessageStrip(f, onDismiss = viewModel::dismissMessage) }
+
                     FavouritesRow(
                         state, enabled = saved == null && !state.saving,
                         onAdd = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); viewModel.addFavourite(it) },

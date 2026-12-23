@@ -49,6 +49,8 @@ data class BankMessage(
     val cashIn: Boolean,
     val cardPaid: Boolean,
     val refund: Boolean,
+    /** Income that says what it's for: "salary", "interest", or "". */
+    val about: String,
 )
 
 /** An account as the message might name it. */
@@ -121,6 +123,8 @@ object BankMessages {
     private val CASH_IN = rx("""(?<![a-z])cash\s+(?:has\s+been\s+|is\s+)?dep(?:osit(?:ed)?)?(?![a-z])""")
     private val A_PAYMENT = rx("""(?<![a-z])payment(?![a-z])""")
     private val REFUND = rx("""(?<![a-z])(?:refund|revers|cashback|credited\s+back)""")
+    private val SALARY = rx("""(?<![a-z])(?:salary|payroll|wages)(?![a-z])""")
+    private val INTEREST = rx("""(?<![a-z])(?:interest|dividend)(?![a-z])""")
     private val UPI = rx("""(?:(?<![a-z])|block)upi|(?<![a-z])vpa(?![a-z])""")
     private val BANK_TRANSFER = rx("""(?<![a-z])(?:neft|imps|rtgs)(?![a-z])""")
     private val NET_BANKING = rx("""(?<![a-z])net\s?banking(?![a-z])""")
@@ -191,6 +195,7 @@ object BankMessages {
             cashIn = cashIn,
             cardPaid = cardPaid,
             refund = refund,
+            about = if (!incoming || transfer) "" else if (SALARY.containsMatchIn(body)) "salary" else if (INTEREST.containsMatchIn(body)) "interest" else "",
         )
     }
 

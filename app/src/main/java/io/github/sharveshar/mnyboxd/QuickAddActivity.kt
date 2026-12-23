@@ -37,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.shortcut.SharedMessage
 import io.github.sharveshar.mnyboxd.ui.bill.BillPrinter
 import io.github.sharveshar.mnyboxd.ui.bill.BillPrinterHost
 import io.github.sharveshar.mnyboxd.ui.bill.LocalBillPrinter
@@ -57,10 +58,21 @@ import io.github.sharveshar.mnyboxd.ui.theme.ThemeCache
  * Settings tile, home-screen widgets, launcher shortcuts and the "Add expense" icon. Transparent window in its own task, excluded from recents: when Quick Add
  * closes the activity finishes and the user is back exactly where they were.
  *
- * Like MainActivity it honours only fixed actions (add, speak, add income) and ignores extras and data. A second launch
- * while Quick Add is already showing is ignored, so a shortcut can never stack two pop-ups.
+ * It honours only fixed actions (add, speak, add income) and text shared to it, which fills the form in and saves
+ * nothing ([SharedMessage]); other extras and data are ignored. A second launch while Quick Add is already showing is
+ * ignored, so a shortcut can never stack two pop-ups; a newly shared message replaces what's in it.
  */
 class QuickAddActivity : ComponentActivity() {
+    /** A message shared while the pop-up was already open, until it's shown. */
+    private var newMessage by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        newMessage = SharedMessage.from(intent) ?: return
+        // Recreated from here on (rotation, theme), it's this message that counts.
+        setIntent(intent)
+    }
+
     // Another app's screen opened from here (a file picker, the share sheet, Android settings)
     // is a trip MNYBOXD expects to come back from: the app lock doesn't treat it as leaving.
     override fun startActivity(intent: Intent?, options: Bundle?) {
@@ -85,9 +97,10 @@ class QuickAddActivity : ComponentActivity() {
         io.github.sharveshar.mnyboxd.reminders.ExpenseCheckIn.clearNotification(this)
         val voice = intent?.action == MainActivity.ACTION_VOICE_ADD
         val income = intent?.action == MainActivity.ACTION_ADD_INCOME
+        val message = SharedMessage.from(intent)
         if (savedInstanceState == null) {
-            // Income has no launcher shortcut of its own to rank.
-            if (!income) runCatching { ShortcutManagerCompat.reportShortcutUsed(this, if (voice) MainActivity.SHORTCUT_VOICE else MainActivity.SHORTCUT_ADD) }
+            // Income and shared messages have no launcher shortcut of their own to rank.
+            if (!income && message == null) runCatching { ShortcutManagerCompat.reportShortcutUsed(this, if (voice) MainActivity.SHORTCUT_VOICE else MainActivity.SHORTCUT_ADD) }
             // MNYBOXD never shows over the lock screen: ask to unlock first.
             val keyguard = getSystemService(KeyguardManager::class.java)
             if (keyguard?.isKeyguardLocked == true) keyguard.requestDismissKeyguard(this, null)
@@ -109,7 +122,7 @@ class QuickAddActivity : ComponentActivity() {
                         // First run, or the database needs attention: the full app handles those.
                         db !is DatabaseState.Ready || !p.onboardingDone -> LaunchedEffect(Unit) { openAppInstead() }
                         else -> io.github.sharveshar.mnyboxd.ui.lock.AppLockGate(container) {
-                            QuickAddPopup(startVoice = voice, income = income, onFinished = ::finishQuietly)
+                            QuickAddPopup(voice, income, message, newMessage, onShown = { newMessage = null }, onFinished = ::finishQuietly)
                         }
                     }
                 }
@@ -144,7 +157,7 @@ class QuickAddActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickAddPopup(startVoice: Boolean, income: Boolean, onFinished: () -> Unit) {
+private fun QuickAddPopup(startVoice: Boolean, income: Boolean, message: String?, newMessage: String?, onShown: () -> Unit, onFinished: () -> Unit) {
     val nav = rememberNavController()
     val finished by rememberUpdatedState(onFinished)
     var opened by rememberSaveable { mutableStateOf(false) }
@@ -162,8 +175,17 @@ private fun QuickAddPopup(startVoice: Boolean, income: Boolean, onFinished: () -
     LaunchedEffect(Unit) {
         if (!opened) {
             opened = true
-            nav.navigate(EntryRoute(startVoice = startVoice, type = if (income) TransactionType.INCOME.name else TransactionType.EXPENSE.name))
+            // Unlocking can take a while: by then a newer message may have been shared.
+            val first = newMessage ?: message
+            if (newMessage != null) onShown()
+            nav.navigate(EntryRoute(startVoice = startVoice, type = if (income) TransactionType.INCOME.name else TransactionType.EXPENSE.name, message = first.orEmpty()))
         }
+    }
+    LaunchedEffect(newMessage) {
+        if (newMessage == null || !opened) return@LaunchedEffect
+        onShown()
+        printer.file()
+        nav.navigate(EntryRoute(message = newMessage)) { popUpTo<PopupBaseRoute>() }
     }
     // When Quick Add (and any account editor it opened) is gone and its bill has been shown, so is
     // the pop-up: the empty base screen is on top again.

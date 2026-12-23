@@ -629,7 +629,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         }
                         composable<AccountEditRoute> {
                             AccountEditScreen(
-                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
+                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }, c.preferences.preferences.map { it.has(Feature.BANK_MESSAGES) }) },
                                 onDone = { nav.popBackStack() },
                                 onDeleted = { nav.popBackStack(AccountsRoute, inclusive = false) || nav.popBackStack() },
                             )
@@ -976,7 +976,7 @@ fun NavGraphBuilder.quickAddDestinations(nav: NavHostController) {
         DialogWindowSetup(LocalView.current)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             AccountEditScreen(
-                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
+                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }, c.preferences.preferences.map { it.has(Feature.BANK_MESSAGES) }) },
                 onDone = { nav.popIfTop(back) },
                 onDeleted = { nav.popIfTop(back) },
             )

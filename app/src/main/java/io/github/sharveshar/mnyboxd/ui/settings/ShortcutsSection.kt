@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AppShortcut
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -82,6 +83,11 @@ fun ShortcutsScreen(onBack: () -> Unit) {
                 Icons.Rounded.Widgets,
                 "Home-screen widgets",
                 "Touch and hold an empty part of your home screen, tap Widgets and find MNYBOXD.",
+            )
+            InfoRow(
+                Icons.Rounded.Sms,
+                "Bank messages",
+                "In your messages app, touch and hold a bank’s message, tap Share and choose MNYBOXD. Quick Add fills itself in. You can switch this off in Features.",
             )
             Spacer(Modifier.height(Space.xxxl))
         }

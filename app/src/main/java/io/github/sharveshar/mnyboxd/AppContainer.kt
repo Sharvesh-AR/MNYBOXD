@@ -26,6 +26,7 @@ import io.github.sharveshar.mnyboxd.data.repo.GoalRepository
 import io.github.sharveshar.mnyboxd.data.repo.LoanRepository
 import io.github.sharveshar.mnyboxd.data.repo.SubscriptionRepository
 import io.github.sharveshar.mnyboxd.data.repo.TransactionRepository
+import io.github.sharveshar.mnyboxd.shortcut.SharedMessage
 import io.github.sharveshar.mnyboxd.shortcut.ShortcutSettings
 import io.github.sharveshar.mnyboxd.update.AppUpdater
 import io.github.sharveshar.mnyboxd.update.UpdateNotifier
@@ -138,6 +139,11 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                     if (!on) UpdateNotifier.cancel(appContext)
                 }
             }
+        }
+        // MNYBOXD's place in the share sheet follows its switch (Settings → Features).
+        appScope.launch {
+            preferences.preferences.map { it.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.BANK_MESSAGES) }.distinctUntilChanged()
+                .collect { on -> runCatching { SharedMessage.setOffered(appContext, on) } }
         }
         // Morning jobs: the daily alarm, and a run now (and each new day while MNYBOXD stays open)
         // so repeating transactions are added as soon as the database is open.

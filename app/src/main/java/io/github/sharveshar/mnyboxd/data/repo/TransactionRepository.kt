@@ -194,6 +194,13 @@ class TransactionRepository(
     suspend fun notedCategories(): List<io.github.sharveshar.mnyboxd.data.db.NotedCategory> =
         dao.notedCategories(io.github.sharveshar.mnyboxd.domain.insights.CategoryGuess.HISTORY)
 
+    /** One of the same kind and amount already recorded on the day of [occurredAt], or null. */
+    suspend fun sameThatDay(type: TransactionType, amountPaise: Long, occurredAt: Long): TransactionRow? {
+        val zone = zone()
+        val day = Instant.ofEpochMilli(occurredAt).atZone(zone).toLocalDate()
+        return dao.firstLike(type, amountPaise, day.atStartOfDay(zone).toInstant().toEpochMilli(), day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    }
+
     suspend fun delete(id: Long): DeleteResult = db.withTransaction {
         dao.getById(id) ?: return@withTransaction DeleteResult.NotFound
         val refunds = dao.countRefundsOf(id)

@@ -5,6 +5,7 @@ package io.github.sharveshar.mnyboxd
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
@@ -69,6 +70,16 @@ class ManifestPolicyTest {
             ).sorted(),
             requested.sorted(),
         )
+    }
+
+    @Test fun `the only thing other apps can send it is text, to Quick Add`() {
+        fun takes(action: String, type: String) = context.packageManager.queryIntentActivities(Intent(action).setType(type).setPackage(context.packageName), 0)
+            .map { it.activityInfo.targetActivity ?: it.activityInfo.name }
+        assertEquals(listOf(QuickAddActivity::class.java.name), takes(Intent.ACTION_SEND, "text/plain"))
+        for ((action, type) in listOf(
+            Intent.ACTION_SEND to "image/jpeg", Intent.ACTION_SEND to "application/pdf", Intent.ACTION_SEND to "text/html",
+            Intent.ACTION_SEND_MULTIPLE to "text/plain", Intent.ACTION_VIEW to "text/plain", Intent.ACTION_PROCESS_TEXT to "text/plain",
+        )) assertEquals("$action $type", emptyList<String>(), takes(action, type))
     }
 
     @Test fun `the uninstall dialog offers to keep MNYBOXD's data`() {

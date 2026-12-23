@@ -124,6 +124,8 @@ data class EntryRoute(
     val categoryId: Long = 0L,
     /** A transaction to add again, dated now (0 = none): the form starts filled in from it. */
     val copyOf: Long = 0L,
+    /** A bank's message the user shared ("" = none): the form starts filled in from what it says. */
+    val message: String = "",
 )
 
 @Serializable data class TransactionDetailRoute(val id: Long)

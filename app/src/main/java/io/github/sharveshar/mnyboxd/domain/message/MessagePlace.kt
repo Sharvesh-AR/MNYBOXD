@@ -15,7 +15,7 @@ internal object MessagePlace {
         """|ref|rrn|utr|upi|via\s|thru\s|through\s|using\s|dated\s|dt\s|avl|avbl|avail|bal|info|has\s|is\s|was\s|will\s|from\s|with\s|your\s|credited|debited|txn|trxn|imps|neft|rtgs|mandate""" +
         """|\d{1,2}[\-/]\d|\d{4}-\d|-\s*[a-z][a-z ]*$)""" +
         """|[.,](?![\w.\-]*@)\s*(?:$|\n|ref|upi|avl|avbl|avail|new|total|bal|rrn|utr|info|imps|neft|call|sms|not|if|on\s)""" +
-        """|(?<=[a-z\d]{3})\.\s+[a-z]))"""
+        """|(?<=[a-z\d]{3})\.\s+[a-z\d]))"""
 
     /** A UPI ID with the name it belongs to: "VPA shop@ybl (SHOP)". */
     private val IN_BRACKETS = rx("""(?<![a-z])vpa\s+[^\s(]+@[^\s(]+\s*\(([^)\n]{2,60})\)""")

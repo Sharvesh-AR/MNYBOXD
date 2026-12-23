@@ -35,6 +35,11 @@ import io.github.sharveshar.mnyboxd.data.repo.SaveResult
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionDraft
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
 import io.github.sharveshar.mnyboxd.domain.ledger.ValidationError
+import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
+import io.github.sharveshar.mnyboxd.domain.message.BankMessage
+import io.github.sharveshar.mnyboxd.domain.message.BankMessages
+import io.github.sharveshar.mnyboxd.domain.message.MessageAccount
+import io.github.sharveshar.mnyboxd.domain.message.MessageKind
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
@@ -49,6 +54,7 @@ import io.github.sharveshar.mnyboxd.ui.common.AccountUi
 import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
 import io.github.sharveshar.mnyboxd.ui.navigation.EntryRoute
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,8 +66,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 /** Everything the user has entered. Serialised into SavedStateHandle to survive process death. */
@@ -102,6 +113,16 @@ data class EntryForm(
     val categoryGuessed: Boolean = false,
     /** Save this as a favourite too, under this name (new expenses and income only). */
     val favouriteName: String? = null,
+    /** The bank's message this was filled in from, shown above the details until it's closed. Never stored. */
+    val message: String? = null,
+    val messageKind: MessageKind? = null,
+    /** What to look at before saving. */
+    val messageNotes: List<String> = emptyList(),
+    /** The last digits the message gives for the user's own account; saving ties them to the account chosen. */
+    val messageDigits: String? = null,
+    /** The account the message was read as being about, and whether the money came into it. */
+    val messageAccount: Long? = null,
+    val messageIncoming: Boolean = false,
 ) {
     val amount: AmountInput get() = AmountInput(amountText)
     val splitting: Boolean get() = split.isNotEmpty() && type == TransactionType.EXPENSE && editId == null
@@ -367,6 +388,7 @@ class EntryViewModel(
                     note = "${card.name} bill".take(TransactionRules.MAX_DESCRIPTION),
                 )
             }
+            route.message.isNotEmpty() && p.has(Feature.BANK_MESSAGES) -> f = fromMessage(f, p)
             else -> {
                 val type = runCatching { TransactionType.valueOf(route.type) }.getOrDefault(TransactionType.EXPENSE)
                     .takeIf { it != TransactionType.REFUND } ?: TransactionType.EXPENSE
@@ -390,6 +412,68 @@ class EntryViewModel(
             }
         }
         update(f.copy(initialized = true))
+    }
+
+    /**
+     * A bank's message the user shared: what it says, filled in to be checked. An account that
+     * can't be told for sure is left empty; it never falls back to the one used last.
+     */
+    private suspend fun fromMessage(f: EntryForm, p: UserPreferences): EntryForm {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        val active = accountsFlow.first().map { it.account }.filter { !it.archived }
+        val m = withContext(Dispatchers.Default) { BankMessages.read(route.message, today) }
+        val r = BankMessages.route(m, active.map { MessageAccount(it.id, it.name, it.institution, it.type, AccountDigits.parse(it.lastDigits)) })
+        val transfer = r.type == TransactionType.TRANSFER
+        val income = r.type == TransactionType.INCOME
+        val note = when {
+            m.cashOut -> "Cash withdrawal"
+            m.cashIn -> "Cash deposit"
+            m.cardPaid -> active.firstOrNull { it.id == r.to }?.let { "${it.name} bill" } ?: "Card bill"
+            else -> m.place
+        }.take(TransactionRules.MAX_DESCRIPTION)
+        var next = f.copy(
+            type = r.type,
+            amountText = m.amountPaise?.let { AmountInput.fromPaise(it).text }.orEmpty(),
+            accountId = if (income) r.to else r.from,
+            toAccountId = r.to.takeIf { transfer },
+            channel = m.channel.takeIf { !transfer },
+            note = note,
+            occurredAt = timeOf(m, today, zone),
+            message = route.message,
+            messageKind = m.kind,
+            messageDigits = m.digits.firstOrNull(),
+            messageAccount = if (income || m.cashIn || m.cardPaid) r.to else r.from,
+            messageIncoming = m.type == TransactionType.INCOME || m.cashIn || m.cardPaid,
+        )
+        active.firstOrNull { it.id == next.accountId }?.let { next = withChannelFor(next, it.type, null, null) }
+        if (!transfer) {
+            // Everything else loads on its own time; the guess needs these now.
+            categoriesSnapshot = categoriesFlow.first()
+            noted = repos.transactions.notedCategories().filter { it.note != BalanceFixer.NOTE }
+            val guess = if (p.has(Feature.SMART_CATEGORY)) guessCategory(note, r.type) ?: m.about.takeIf { it.isNotEmpty() }?.let { guessCategory(it, r.type) } else null
+            next = next.copy(categoryId = guess, categoryGuessed = guess != null)
+            if (p.has(Feature.CURRENCY)) {
+                val day = Instant.ofEpochMilli(next.occurredAt).atZone(zone).toLocalDate()
+                next = next.copy(tripId = tripsFlow.first().firstOrNull { it.isOn(day) }?.trip?.id)
+            }
+        }
+        val same = m.amountPaise?.let { repos.transactions.sameThatDay(next.type, it, next.occurredAt) }
+        return next.copy(
+            messageNotes = listOfNotNull(
+                same?.let { "${Money.format(it.amountPaise)} is already recorded that day: ${it.description.ifBlank { it.categoryName ?: "Transfer" }}, ${it.instrumentName ?: it.accountName}." },
+                "It's in another currency. Type the amount in rupees.".takeIf { m.foreign },
+                "Both accounts are yours, so it's a transfer and not spending.".takeIf { transfer && !m.cashOut && !m.cashIn && !m.cardPaid },
+                "If you recorded what you bought, open that and tap Refund instead. Then this doesn't count as income.".takeIf { m.refund && income },
+            ),
+        )
+    }
+
+    /** The message's date and time, never later than now. Another day without a time is noon. */
+    private fun timeOf(m: BankMessage, today: LocalDate, zone: ZoneId): Long {
+        val date = m.date ?: return clock()
+        val time = m.time ?: if (date == today) return clock() else LocalTime.NOON
+        return minOf(date.atTime(time).atZone(zone).toInstant().toEpochMilli(), clock())
     }
 
     private suspend fun loadRefundInfo(originalId: Long) {
@@ -531,6 +615,7 @@ class EntryViewModel(
                 accountId = fav.accountId, toAccountId = null, channel = fav.channel, provider = fav.provider, note = fav.name,
                 foreignCurrency = null, foreignText = "", repeat = null, split = emptyList(), splitPaidBy = null, favouriteName = null,
                 voiceTranscript = null, voiceIssues = emptyList(),
+                message = null, messageKind = null, messageNotes = emptyList(), messageDigits = null, messageAccount = null,
             ),
         )
     }
@@ -584,6 +669,9 @@ class EntryViewModel(
     fun setOccurredAt(millis: Long) = update(form.value.copy(occurredAt = millis))
 
     fun dismissVoiceBanner() = update(form.value.copy(voiceTranscript = null, voiceIssues = emptyList()))
+
+    /** Closes the strip. What it filled in stays, and saving still remembers the account. */
+    fun dismissMessage() = update(form.value.copy(message = null, messageNotes = emptyList()))
 
     /** Pre-fills the form from a spoken phrase. Nothing is saved until the user taps Save. */
     fun applyVoice(transcript: String) {
@@ -674,6 +762,9 @@ class EntryViewModel(
 
     /** Repeat, receipts and the rate: after the transaction itself is safely saved; none of them can undo it. */
     private suspend fun afterSave(id: Long, f: EntryForm) {
+        // The account a message's digits belong to: the one the money came into, or left.
+        val named = if (f.type == TransactionType.TRANSFER && f.messageIncoming) f.toAccountId else f.accountId
+        if (f.messageDigits != null && named != null) runCatching { repos.accounts.learnDigits(named, f.messageDigits, insteadOf = f.messageAccount) }
         if (f.inCurrency && Currencies.parseRate(f.rateText) != null) runCatching { prefs.rememberRate(f.foreignCurrency!!, f.rateText) }
         val ctx = files
         if (ctx != null && f.receipts.isNotEmpty()) {

@@ -429,6 +429,10 @@ class RepositoryTest {
         assertEquals("1234", digits(sbiId))
         accounts.learnDigits(sbiId, "1234", insteadOf = sbiId)
         assertEquals("1234", digits(sbiId))
+        // A debit card spends from its bank account: choosing the card doesn't take the account's number away.
+        accounts.learnDigits(debitId, "1234", insteadOf = hdfcId)
+        assertEquals("7777 1234", digits(hdfcId))
+        assertNull(digits(debitId))
     }
 
     @Test fun `reset deletes all financial data and restores exactly the first-run defaults`() = runTest {

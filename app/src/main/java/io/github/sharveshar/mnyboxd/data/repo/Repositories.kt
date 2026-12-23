@@ -110,6 +110,8 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
     suspend fun learnDigits(id: Long, digits: String, insteadOf: Long? = null) = db.withTransaction {
         val new = AccountDigits.clean(digits) ?: return@withTransaction
         val account = dao.getById(id)?.takeIf { it.type != AccountType.CASH } ?: return@withTransaction
+        // Paid with the debit card of the account it named: the number is still the account's.
+        if (insteadOf != null && account.linkedAccountId == insteadOf) return@withTransaction
         if (insteadOf != null && insteadOf != id) dao.getById(insteadOf)?.let { wrong ->
             val kept = AccountDigits.parse(wrong.lastDigits).filterNot { AccountDigits.match(it, new) }
             dao.update(wrong.copy(lastDigits = AccountDigits.join(kept)))

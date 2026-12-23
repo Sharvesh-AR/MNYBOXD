@@ -333,6 +333,10 @@ interface TransactionDao {
     @Query("$ROW_SELECT WHERE t.occurred_at >= :fromMillis AND t.occurred_at < :toMillis ORDER BY t.occurred_at, t.id")
     fun observeBetween(fromMillis: Long, toMillis: Long): Flow<List<TransactionRow>>
 
+    /** The first one of this kind and amount from [fromMillis] to before [toMillis], for "already recorded". */
+    @Query("$ROW_SELECT WHERE t.type = :type AND t.amount_paise = :amountPaise AND t.occurred_at >= :fromMillis AND t.occurred_at < :toMillis ORDER BY t.occurred_at, t.id LIMIT 1")
+    suspend fun firstLike(type: TransactionType, amountPaise: Long, fromMillis: Long, toMillis: Long): TransactionRow?
+
     @Query("SELECT client_ref FROM transactions WHERE client_ref IN (:refs)")
     suspend fun existingRefs(refs: List<String>): List<String>
 

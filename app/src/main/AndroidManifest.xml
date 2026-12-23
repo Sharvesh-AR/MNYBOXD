@@ -72,7 +72,8 @@
           Quick Add as a pop-up over the current app, for the Quick Settings tile, widgets, launcher
           shortcuts and the "Add expense" icon. Own task, not in recents, transparent; finishes when Quick Add
           closes. Exported so launchers can start it from app shortcuts; it honours only its three
-          fixed actions (add, speak, add income) and ignores extras and data, like MainActivity.
+          fixed actions (add, speak, add income), and text shared to it (see ShareMessage below), which
+          only ever fills in the form. Other extras and data are ignored.
         -->
         <activity
             android:name=".QuickAddActivity"
@@ -101,6 +102,23 @@
             android:name="io.github.sharveshar.spendly.QuickAddActivity"
             android:targetActivity=".QuickAddActivity"
             android:exported="true" />
+
+        <!--
+          MNYBOXD in the share sheet, for a bank's message. Text only: no files, pictures or links to
+          open. Switched off with Settings → Features → Add from bank messages (SharedMessage.kt).
+          Never rename it: Android stores that choice under this name.
+        -->
+        <activity-alias
+            android:name=".ShareMessage"
+            android:targetActivity=".QuickAddActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Only the system (holding BIND_QUICK_SETTINGS_TILE) can bind to this service. -->
         <service

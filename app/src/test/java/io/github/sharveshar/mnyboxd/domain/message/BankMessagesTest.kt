@@ -138,6 +138,14 @@ class BankMessagesTest {
         assertTrue(back.refund)
     }
 
+    @Test fun `what an income is about is noticed even when the payer doesn't say it`() {
+        assertEquals("salary", read("INR 50,000.00 deposited in HDFC Bank A/c XX1234 on 01-DEC-26 for NEFT Cr-ABCD0000001-ACME TEXTILES-SALARY DEC").about)
+        assertEquals("interest", read("Your a/c XX1234 is credited with INR 1,200.00 on 24-12-2026 towards interest").about)
+        assertEquals("interest", read("Dividend of Rs.120.00 from TATA STEEL credited to A/c XX1234").about)
+        assertEquals("", read("Rs.500 credited to your A/c XX1234 from RAHUL").about)
+        assertEquals("", read("Rs.500 debited from A/c XX1234 towards interest").about)
+    }
+
     @Test fun `cash paid in at a branch or a machine comes from Cash`() {
         for (text in listOf(
             "Dear Customer, INR 15,000.00 has been credited to your A/c XX1234 by cash deposit at CHENNAI ANNA NAGAR on 24-12-26. - Indian Bank",
@@ -284,6 +292,7 @@ class BankMessagesTest {
         assertEquals("Rahul K", place("MR RAHUL K"))
         assertEquals("Dr Lal Pathlabs", place("DR LAL PATHLABS"))
         assertEquals("1MG", place("1MG"))
+        assertEquals("Swiggy", place("SWIGGY. 24x7 help in the app"))
         assertEquals("S.K.Stores", place("S.K.STORES"))
     }
 
