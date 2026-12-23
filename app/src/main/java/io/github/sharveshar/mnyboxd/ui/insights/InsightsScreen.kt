@@ -171,7 +171,7 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
 }
 
 @Composable
-fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true) {
+fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, showCalendar: Boolean = true, canShare: Boolean = true, onYear: ((Int) -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     val stagger = io.github.sharveshar.mnyboxd.ui.components.rememberStagger()
@@ -187,6 +187,11 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         if (week != null && monthRecap != null) {
             item(key = "recap") {
                 RecapPager(week, monthRecap, state.month, state.today, state.names, Modifier.staggered(stagger, 0).padding(top = Space.md, bottom = Space.sm), canShare = canShare)
+            }
+        }
+        if (onYear != null && !state.loading) {
+            item(key = "year") {
+                YearEntryRow(state.month.year, running = state.month.year == state.today.year, { onYear(state.month.year) }, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm))
             }
         }
         if (!state.loading && !state.hasData) {

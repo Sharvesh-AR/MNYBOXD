@@ -52,6 +52,7 @@ class Repositories(db: MnyboxdDatabase, receiptsDir: java.io.File? = null) {
     val attachments = io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository(db)
     val splits = io.github.sharveshar.mnyboxd.data.repo.SplitRepository(db)
     val csvImport = io.github.sharveshar.mnyboxd.data.repo.CsvImportRepository(db)
+    val forecast = io.github.sharveshar.mnyboxd.data.repo.ForecastRepository(accounts, transactions, recurring, subscriptions, cards, loans)
     val backup = BackupRepository(db, receiptsDir)
 }
 

@@ -120,7 +120,7 @@ fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, 
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach { d ->
                 Text(
-                    d.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                    d.getDisplayName(TextStyle.NARROW, Locale.ENGLISH),
                     style = MaterialTheme.typography.labelSmall, color = c.muted,
                     modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )

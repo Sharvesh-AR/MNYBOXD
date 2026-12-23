@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sharveshar.mnyboxd.AppContainer
 import io.github.sharveshar.mnyboxd.core.money.Money
@@ -123,7 +124,7 @@ internal fun ReceiptsSection(container: AppContainer, transactionId: Long) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            if (ok) repo.add(context, transactionId, android.net.Uri.parse(uri))
+            if (ok) repo.add(context, transactionId, uri.toUri())
             withContext(Dispatchers.IO) { File(context.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
         }
     }

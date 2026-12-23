@@ -100,7 +100,7 @@ class QuickAddActivity : ComponentActivity() {
             val palette = Palettes.of((prefs?.theme ?: ThemeCache.read(this)).resolve(isSystemInDarkTheme()))
             val secure = prefs?.secureScreen == true
             LaunchedEffect(secure) { window.setSecure(secure) }
-            CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion(), LocalSecureWindows provides secure) {
+            CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion(), LocalSecureWindows provides secure, io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances provides (prefs?.hideBalances == true)) {
                 MnyboxdTheme(palette) {
                     val p = prefs
                     when {

@@ -111,6 +111,7 @@ fun BillPaper(bill: Bill, modifier: Modifier = Modifier, maxNoteLines: Int = Int
                     modifier = Modifier.weight(1f),
                 )
             }
+            bill.balance?.let { PrintedLine(it.label, it.value, print) }
             Perforation()
             Barcode(bill.transactionId, Modifier.fillMaxWidth().height(30.dp))
         }

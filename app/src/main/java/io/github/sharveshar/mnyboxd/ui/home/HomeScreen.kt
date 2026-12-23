@@ -3,6 +3,11 @@
 
 package io.github.sharveshar.mnyboxd.ui.home
 
+import io.github.sharveshar.mnyboxd.ui.components.HiddenAmount
+import io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -122,7 +127,11 @@ fun HomeScreen(
     onCards: (() -> Unit)? = null,
     /** Repeating transactions that wait for a yes today; shown under the budget. */
     dueCard: (@Composable (Modifier) -> Unit)? = null,
+    /** Shown first under the budget: the forecast's warning, when there is one. */
+    forecastCard: (@Composable (Modifier) -> Unit)? = null,
+    onHideBalances: ((Boolean) -> Unit)? = null,
 ) {
+    val hidden = LocalHideBalances.current
     LifecycleResumeEffect(Unit) { Today.refresh(); onPauseOrDispose { } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val c = Mnyboxd.colors
@@ -177,12 +186,19 @@ fun HomeScreen(
 
         item(key = "hero") {
             Column(Modifier.staggered(stagger, 0)) {
-                MonthPicker(
-                    month = state.month,
-                    months = state.months,
-                    onPick = viewModel::pickMonth,
-                    modifier = Modifier.padding(start = Space.gutter - Space.sm, top = Space.md),
-                )
+                Row(Modifier.fillMaxWidth().padding(start = Space.gutter - Space.sm, end = Space.gutter - Space.md, top = Space.md), verticalAlignment = Alignment.CenterVertically) {
+                    MonthPicker(month = state.month, months = state.months, onPick = viewModel::pickMonth)
+                    Spacer(Modifier.weight(1f))
+                    if (onHideBalances != null) {
+                        IconButton(onClick = { onHideBalances(!hidden) }) {
+                            Icon(
+                                if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (hidden) "Show balances" else "Hide balances",
+                                tint = c.muted, modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
                 // The balance opens Accounts, where it's broken down.
                 val interaction = remember { MutableInteractionSource() }
                 Box(
@@ -197,7 +213,8 @@ fun HomeScreen(
                         // Oversized, but never wider than the screen: long balances step down in size.
                         val chars = Money.format(balance).length.coerceAtLeast(6)
                         val size = minOf(62f, maxWidth.value / (chars * 0.6f))
-                        RollingAmount(
+                        if (hidden) HiddenAmount(MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp, lineHeight = 62.sp))
+                        else RollingAmount(
                             paise = state.balancePaise,
                             hold = holdBalance,
                             style = MaterialTheme.typography.displayLarge.copy(fontSize = size.sp, lineHeight = (size * 1.12f).sp, letterSpacing = (-size / 30f).sp),
@@ -214,7 +231,7 @@ fun HomeScreen(
                     }
                     AmountPill(pill, color = if (state.isCurrentMonth && spentToday == 0L) c.muted else MaterialTheme.colorScheme.onSurface)
                     AnimatedVisibility(
-                        visible = gain != null,
+                        visible = gain != null && !hidden,
                         enter = fadeIn(tween(220)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 500f)) { it / 2 },
                         exit = fadeOut(tween(300)),
                     ) {
@@ -301,6 +318,9 @@ fun HomeScreen(
             }
         }
 
+        if (forecastCard != null) {
+            item(key = "forecast") { forecastCard(Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter).padding(top = Space.md)) }
+        }
         if (dueCard != null) {
             item(key = "due") { dueCard(Modifier.staggered(stagger, 2).padding(horizontal = Space.gutter).padding(top = Space.md)) }
         }

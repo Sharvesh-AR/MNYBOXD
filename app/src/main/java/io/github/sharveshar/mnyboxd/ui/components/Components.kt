@@ -245,17 +245,18 @@ fun MoneyText(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurface,
     countUpOnFirstShow: Boolean = false,
+    isBalance: Boolean = false,
 ) {
-    AnimatedMoney(paise, style, modifier, color, countUpOnFirstShow = countUpOnFirstShow)
+    AnimatedMoney(paise, style, modifier, color, countUpOnFirstShow = countUpOnFirstShow, isBalance = isBalance)
 }
 
 /** Label above an amount that counts to its new value when the data changes. */
 @Composable
-fun LabeledAmount(label: String, paise: Long, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+fun LabeledAmount(label: String, paise: Long, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface, isBalance: Boolean = false) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Mnyboxd.colors.muted)
         Spacer(Modifier.height(Space.xxs))
-        AnimatedMoney(paise, AmountStyle.summary, color = valueColor)
+        AnimatedMoney(paise, AmountStyle.summary, color = valueColor, isBalance = isBalance)
     }
 }
 

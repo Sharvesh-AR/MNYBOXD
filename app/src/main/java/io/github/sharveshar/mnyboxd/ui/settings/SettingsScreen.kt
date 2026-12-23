@@ -3,6 +3,13 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import io.github.sharveshar.mnyboxd.ui.components.SelectChip
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.animation.AnimatedVisibility
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -211,15 +218,32 @@ fun SettingsScreen(
                     "Each time you add an expense, income or refund",
                     checked = prefs.billsEnabled,
                 ) { viewModel.setBillsEnabled(it) }
+                AnimatedVisibility(prefs.billsEnabled) {
+                    Column {
+                        SwitchRow(
+                            Icons.Rounded.AccountBalanceWallet,
+                            "Balance on bills",
+                            if (prefs.hideBalances) "Left off while balances are hidden" else "What's left in the account, at the foot of each new bill",
+                            checked = prefs.billBalance,
+                        ) { viewModel.setBillBalance(it) }
+                        ChoiceRow("Printing speed", BillSpeed.entries, prefs.billSpeed, { it.label }) { viewModel.setBillSpeed(it) }
+                        ChoiceRow("How long a bill stays", BillStay.entries, prefs.billStay, { it.label }) { viewModel.setBillStay(it) }
+                    }
+                }
 
                 Group("Features")
                 SettingRow(
                     Icons.Rounded.ToggleOn,
                     "Features",
-                    Feature.entries.filter(prefs::has).let { on -> if (on.isEmpty()) "Calculator, split, repeating, receipts and more" else on.joinToString { it.title.lowercase().replaceFirstChar(Char::titlecase) }.let { "On: $it" } },
+                    Feature.entries.filter(prefs::has).let { on -> if (on.isEmpty()) "Calculator, split, repeating, receipts and more" else on.joinToString { it.title }.let { "On: $it" } },
                     chevron = true,
                     onClick = onFeatures,
                 )
+
+                if (prefs.has(Feature.FORECAST)) {
+                    Group("Money forecast")
+                    io.github.sharveshar.mnyboxd.ui.plan.ForecastPreferences((LocalAppContainer.current ?: LocalContext.current.appContainer).preferences)
+                }
 
                 Group("Shortcuts")
                 SettingRow(
@@ -269,6 +293,12 @@ fun SettingsScreen(
                     chevron = true,
                     onClick = onAppLock,
                 )
+                SwitchRow(
+                    Icons.Rounded.Visibility,
+                    "Hide balances",
+                    "Covers balances on Home, in Accounts, in Quick Add and on bills. The eye on Home does the same",
+                    checked = prefs.hideBalances,
+                ) { viewModel.setHideBalances(it) }
                 SwitchRow(
                     Icons.Rounded.VisibilityOff,
                     "Hide app contents",
@@ -456,6 +486,20 @@ internal fun Group(title: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.xl, bottom = Space.xs).semantics { heading() },
     )
+}
+
+/** A setting with a few choices, side by side under its name. */
+@Composable
+private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.sm)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(Space.sm))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            options.forEach { o ->
+                SelectChip(selected = o == selected, label = label(o), onClick = { onSelect(o) }, modifier = Modifier.semantics { contentDescription = "$title: ${label(o)}" })
+            }
+        }
+    }
 }
 
 @Composable

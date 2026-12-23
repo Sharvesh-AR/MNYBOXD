@@ -62,7 +62,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Receipt photos:** take one or pick it from the gallery. It's kept only on your phone, made smaller, and without the location the camera saved.
 * **Import from CSV:** bring in a bank statement or another app's export. Columns are guessed for you, you see a preview first, and importing the same file twice adds nothing twice.
 * **Voice:** say *"Spent 500 on petrol using PhonePe from SBI"* and it fills in the amount, category, app and account. You always check it before it's saved.
-* **Bills:** every expense, income or refund prints a bill with exactly what you entered, then files itself in Activity. Tap **Add more** to go again without waiting. Every transaction keeps its bill, and you can switch printing off.
+* **Bills:** every expense, income or refund prints a bill with exactly what you entered, then files itself in Activity. Tap **Add more** to go again without waiting. Every transaction keeps its bill. New bills show the balance left in the account, and you choose how fast they print, how long they stay, or no bills at all.
 * **From anywhere:** a Quick Settings tile, home-screen widgets, app-icon shortcuts, and an optional *Add expense* icon for back tap or side-key gestures. Quick Add opens over the app you're in and puts you right back.
 * **Expense Check-in:** one reminder at about 7 PM, only on days you haven't added anything.
 
@@ -74,10 +74,13 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts.
 * **Spending calendar:** each day coloured by what you spent, with dots for bills, renewals and repeating transactions coming up.
 * **Monthly recap:** a notification on the 1st with last month at a glance, and a picture to share, with or without the amounts.
+* **Year recap:** your year as a short story in Insights, from the biggest month to no-spend days, with a picture to share, with or without the amounts.
 * **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, date, amount range or trip; swipe to delete, with Undo.
 
 ### Plan ahead
 
+* **Can I afford this?** Type a price and get a yes, a careful or a no, with what it does to your balance, budgets, goals and the month ahead.
+* **Money forecast:** your balance over the next 30 days, from repeating transactions, subscriptions, card bills and your usual spending. Home warns you before it runs low, at the amount you choose.
 * **Repeating transactions:** salary, rent, a SIP. Daily, weekly, monthly or yearly, added on the day by itself or after you say yes. Missed days are caught up, and nothing is added twice.
 * **Trips (optional):** group a holiday's spending, set a budget, and pay in the local currency at the rate you type. Totals in rupees and in that currency.
 * **Savings goals:** save for a phone, a trip or a rainy day, with a target date and how much to put aside each month.
@@ -169,7 +172,7 @@ cd MNYBOXD
 Setup, architecture, signing and releases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); libraries and their licences in [DEPENDENCIES.md](DEPENDENCIES.md).
 Found a bug or have an idea? [Open an issue](https://github.com/Sharvesh-AR/MNYBOXD/issues). For a security problem, please follow [SECURITY.md](SECURITY.md) instead.
 
-**On the list:** app lock with fingerprint or PIN, recurring transactions, custom date ranges, more currencies and more languages.
+**On the list:** custom date ranges and more languages.
 
 ## Licence
 

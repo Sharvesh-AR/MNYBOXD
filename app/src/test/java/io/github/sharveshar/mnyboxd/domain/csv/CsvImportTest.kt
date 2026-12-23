@@ -50,7 +50,7 @@ class CsvImportTest {
     }
 
     @Test fun `MNYBOXD's own export comes back the same`() {
-        val text = "﻿\"Date\",\"Time\",\"Type\",\"Amount (INR)\",\"Category\",\"Account\",\"To account\",\"Card\",\"Payment method\",\"Payment app\",\"Description\"\r\n" +
+        val text = "\uFEFF\"Date\",\"Time\",\"Type\",\"Amount (INR)\",\"Category\",\"Account\",\"To account\",\"Card\",\"Payment method\",\"Payment app\",\"Description\"\r\n" +
             "\"2026-12-20\",\"21:15\",\"Expense\",450.00,\"Food & dining\",\"HDFC\",\"\",\"\",\"UPI\",\"GPay\",\"Dinner \"\"Truffles\"\"\"\r\n" +
             "\"2026-12-01\",\"09:00\",\"Income\",75000.00,\"Salary\",\"HDFC\",\"\",\"\",\"\",\"\",\"\"\r\n" +
             "\"2026-12-02\",\"09:00\",\"Transfer\",5000.00,\"\",\"HDFC\",\"Cash\",\"\",\"\",\"\",\"\"\r\n"

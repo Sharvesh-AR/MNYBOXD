@@ -32,6 +32,13 @@ import kotlinx.serialization.Serializable
 /** Safe to spend: the daily figure and how it's worked out, from Home or Budgets. */
 @Serializable object SafeToSpendRoute
 
+/** "Can I afford this?" and the 30-day forecast, from the Budgets tab. */
+@Serializable object AffordRoute
+@Serializable object ForecastRoute
+
+/** A year as a story, from Insights. */
+@Serializable data class YearRoute(val year: Int)
+
 /** Savings goals, reached from the Budgets tab. */
 @Serializable object GoalsRoute
 @Serializable data class GoalDetailRoute(val id: Long)
@@ -103,7 +110,10 @@ data class EntryRoute(
     val subscriptionPayment: Long = 0L,
     /** A credit card bill to pay (0 = none): a transfer to this card, for [amountPaise] if given. */
     val payCard: Long = 0L,
+    /** The amount to start with (0 = empty). */
     val amountPaise: Long = 0L,
+    /** The expense category to start with (0 = none). */
+    val categoryId: Long = 0L,
 )
 
 @Serializable data class TransactionDetailRoute(val id: Long)

@@ -285,7 +285,7 @@ fun EntryScreen(
                     )
                     if (e.bill != null && printer != null) {
                         // The bill prints over the app itself, so the sheet can go straight away.
-                        printer.print(e.bill, words.spoken, e.alert)
+                        printer.print(e.bill, words.spoken, e.alert, e.pace)
                         sheet.close()
                     } else {
                         moment = words
@@ -876,6 +876,7 @@ private fun AccountPickerPopup(
                     Column(Modifier.weight(1f)) {
                         Text(a.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         AnimatedMoney(
+                            isBalance = true,
                             paise = if (isCard) a.outstandingPaise else a.balancePaise,
                             style = MaterialTheme.typography.bodySmall,
                             color = when {

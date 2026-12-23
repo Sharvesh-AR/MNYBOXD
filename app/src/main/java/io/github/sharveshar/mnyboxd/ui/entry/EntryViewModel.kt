@@ -3,7 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.entry
 
+import io.github.sharveshar.mnyboxd.ui.bill.BillPace
 import androidx.compose.runtime.Immutable
+import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -148,6 +150,7 @@ sealed interface EntryEvent {
         val toAccountId: Long?,
         /** The bill to print; null for edits and transfers, or when bills are switched off. */
         val bill: Bill? = null,
+        val pace: BillPace = BillPace(),
     ) : EntryEvent
 }
 
@@ -156,8 +159,8 @@ class EntryViewModel(
     private val prefs: PreferencesRepository,
     private val handle: SavedStateHandle,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** MNYBOXD's context, for storing receipt photos; null leaves photos out (tests). */
-    private val files: android.content.Context? = null,
+    /** MNYBOXD itself, for storing receipt photos; null leaves photos out (tests). */
+    private val files: android.app.Application? = null,
 ) : ViewModel() {
     private val route = handle.toRoute<EntryRoute>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -320,6 +323,9 @@ class EntryViewModel(
                     ?: active.firstOrNull { it.type.isBank }
                     ?: active.firstOrNull()
                 f = f.copy(type = type, accountId = account?.id)
+                // From "Can I afford this?": the price and category are already known.
+                if (Money.isValidAmount(route.amountPaise)) f = f.copy(amountText = AmountInput.fromPaise(route.amountPaise).text)
+                if (route.categoryId > 0 && type == TransactionType.EXPENSE) f = f.copy(categoryId = route.categoryId)
                 f = withChannelFor(f, account?.type, p.lastChannel, p.lastProvider)
                 // A trip that's on: what's added now is part of it, in its currency.
                 if (p.has(Feature.CURRENCY) && type != TransactionType.TRANSFER) {
@@ -553,9 +559,9 @@ class EntryViewModel(
                         if (f.type == TransactionType.EXPENSE && f.accountId != null) {
                             runCatching { prefs.rememberPaymentChoice(f.accountId, f.channel, f.provider) }
                         }
-                        _events.send(EntryEvent.Saved(r.alert, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.id, f)))
+                        _events.send(EntryEvent.Saved(r.alert, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.id, f), pace()))
                     }
-                    is SaveResult.Duplicate -> _events.send(EntryEvent.Saved(null, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.existingId, f)))
+                    is SaveResult.Duplicate -> _events.send(EntryEvent.Saved(null, f.editId != null, f.type, f.amount.paise ?: 0L, f.accountId, f.toAccountId, billFor(r.existingId, f), pace()))
                     is SaveResult.Invalid -> errors.value = r.errors
                 }
             } finally {
@@ -569,7 +575,7 @@ class EntryViewModel(
         if (f.inCurrency && Currencies.parseRate(f.rateText) != null) runCatching { prefs.rememberRate(f.foreignCurrency!!, f.rateText) }
         val ctx = files
         if (ctx != null && f.receipts.isNotEmpty()) {
-            f.receipts.forEach { uri -> runCatching { repos.attachments.add(ctx, id, android.net.Uri.parse(uri)) } }
+            f.receipts.forEach { uri -> runCatching { repos.attachments.add(ctx, id, uri.toUri()) } }
             // Photos the camera took for this went into MNYBOXD's cache; they're copied now.
             runCatching { java.io.File(ctx.cacheDir, "camera").listFiles()?.forEach { it.delete() } }
         }
@@ -596,13 +602,19 @@ class EntryViewModel(
     private suspend fun billFor(id: Long, f: EntryForm): Bill? {
         if (f.editId != null || f.type == TransactionType.TRANSFER) return null
         return try {
-            if (prefs.preferences.first().billsEnabled) repos.transactions.observeRow(id).first()?.let { Bill.from(it) } else null
+            val p = prefs.preferences.first()
+            if (!p.billsEnabled) return null
+            val row = repos.transactions.observeRow(id).first() ?: return null
+            val account = if (p.billBalance && !p.hideBalances) repos.accounts.observeWithBalances().first().firstOrNull { it.account.id == row.accountId } else null
+            Bill.from(row).copy(balance = account?.let { Bill.balanceLine(it.account.type, it.balancePaise) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             null
         }
     }
+
+    private suspend fun pace(): BillPace = prefs.preferences.first().let { BillPace(it.billSpeed, it.billStay) }
 
     private fun orderCategories(all: List<CategoryEntity>, kind: CategoryKind, recent: List<Long>, selected: Long?): List<CategoryUi> {
         val ofKind = all.filter { it.kind == kind && (!it.archived || it.id == selected) }

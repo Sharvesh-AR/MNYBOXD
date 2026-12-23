@@ -15,6 +15,9 @@ enum class Feature(val key: String, val default: Boolean, val title: String, val
     RECEIPTS("receipts", true, "Receipt photos", "Attach photos of a bill to a transaction. Kept only on this phone"),
     CURRENCY("currency", false, "Trips and other currencies", "Spend in dollars, euros and more, with trips that add up what each one cost"),
     CALENDAR("calendar", true, "Spending calendar", "A month of spending by day, with bills and renewals marked, in Insights"),
+    AFFORD("afford", true, "Can I afford this?", "Check a price against your balance, budgets, goals and what's coming up"),
+    FORECAST("forecast", true, "Money forecast", "Your balance over the next 30 days, with a warning on Home before it runs low"),
+    YEAR("year", true, "Year recap", "Your year as a story in Insights, ready to share"),
     RECAP("recap", true, "Monthly recap", "A notification on the 1st with last month's spending, ready to share"),
     ;
 

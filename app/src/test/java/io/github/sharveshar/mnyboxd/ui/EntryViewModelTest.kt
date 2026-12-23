@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.sharveshar.mnyboxd.HangWatchdog
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.repo.AccountInput
 import io.github.sharveshar.mnyboxd.data.repo.SaveResult
@@ -123,6 +124,34 @@ class EntryViewModelTest {
         assertEquals(sbi, t.accountId)
         assertEquals(PaymentProvider.PHONEPE, t.provider)
         assertEquals("fuel", runBlocking { db.categoryDao().getById(t.categoryId!!) }!!.key)
+    }
+
+    @Test fun `a new bill shows the balance it leaves, unless that's switched off or balances are hidden`() {
+        fun printed(account: Long = sbi): EntryEvent.Saved {
+            val vm = newVm().awaitReady()
+            vm.digit('5'); vm.digit('0')
+            vm.setAccount(account)
+            vm.setCategory(runBlocking { db.categoryDao().getAll() }.first { it.key == "food" }.id)
+            ShadowLooper.idleMainLooper()
+            return vm.saveAndAwait()
+        }
+        try {
+            assertEquals("Balance now" to "₹9,950.00", printed().bill!!.balance!!.let { it.label to it.value })
+            assertEquals("Owed on card" to "₹50.00", printed(cc).bill!!.balance!!.let { it.label to it.value })
+            runBlocking { prefs.setHideBalances(true) }
+            assertNull(printed().bill!!.balance)
+            runBlocking { prefs.setHideBalances(false); prefs.setBillBalance(false); prefs.setBillSpeed(BillSpeed.FAST) }
+            printed().let { assertNull(it.bill!!.balance); assertEquals(BillSpeed.FAST, it.pace.speed) }
+        } finally {
+            runBlocking { prefs.setHideBalances(false); prefs.setBillBalance(true); prefs.setBillSpeed(BillSpeed.NORMAL) }
+        }
+    }
+
+    @Test fun `quick add opened from a price check starts with the price and category`() {
+        val shopping = runBlocking { db.categoryDao().getAll() }.first { it.key == "shopping" }.id
+        val h = handle().apply { set("amountPaise", 1_250_50L); set("categoryId", shopping) }
+        val f = newVm(h).awaitReady().state.value.form
+        assertEquals("1250.5" to shopping, f.amountText to f.categoryId)
     }
 
     @Test fun `form survives process death via SavedStateHandle`() {

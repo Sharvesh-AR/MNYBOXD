@@ -30,6 +30,17 @@ import io.github.sharveshar.mnyboxd.StableNames
 /** Pre-2.0 theme setting, read only to migrate it to [ThemeChoice]. */
 private enum class LegacyThemeMode { SYSTEM, DARK, LIGHT }
 
+/** How fast a bill comes out of the printer. Stored by name. */
+enum class BillSpeed(val label: String, val printMs: Int) { SLOW("Slow", 1_500), NORMAL("Normal", 620), FAST("Fast", 260) }
+
+/** How long a printed bill waits to be read (longer when it carries a budget warning). Stored by name. */
+enum class BillStay(val label: String, val ms: Long) { SHORT("Short", 900), NORMAL("Normal", 1_700), LONG("Long", 4_000) }
+
+object ForecastPrefs {
+    const val DEFAULT_LOW = 1_000_00L
+    val LOW_CHOICES = listOf(0L, 500_00L, 1_000_00L, 5_000_00L, 10_000_00L)
+}
+
 /** Non-sensitive UI preferences only. No financial data or keys are stored here. */
 data class UserPreferences(
     val theme: ThemeChoice = ThemeChoice.DEFAULT,
@@ -104,6 +115,16 @@ data class UserPreferences(
     val recapNotifiedMonth: String? = null,
     /** The rupee rate last typed for each currency ("USD" → "83.25"). */
     val currencyRates: Map<String, String> = emptyMap(),
+    /** The balance of the account used, printed at the foot of each new bill. */
+    val billBalance: Boolean = true,
+    /** How fast a bill prints, and how long it stays before it files itself. */
+    val billSpeed: BillSpeed = BillSpeed.NORMAL,
+    val billStay: BillStay = BillStay.NORMAL,
+    /** Cover balances on Home, in Accounts, in Quick Add and on bills. */
+    val hideBalances: Boolean = false,
+    /** Money forecast: warn when the balance is heading below this, and count everyday spending. */
+    val forecastLowPaise: Long = ForecastPrefs.DEFAULT_LOW,
+    val forecastEveryday: Boolean = true,
 ) {
     fun has(feature: Feature): Boolean = features[feature] ?: feature.default
     val appLockOn: Boolean get() = appLockPin != null
@@ -165,6 +186,12 @@ class PreferencesRepository(private val context: Context) {
         val appLockWaitUntil = longPreferencesKey("app_lock_wait_until")
         val recapNotifiedMonth = stringPreferencesKey("recap_notified_month")
         val currencyRates = stringPreferencesKey("currency_rates")
+        val billBalance = booleanPreferencesKey("bill_balance")
+        val billSpeed = stringPreferencesKey("bill_speed")
+        val billStay = stringPreferencesKey("bill_stay")
+        val hideBalances = booleanPreferencesKey("hide_balances")
+        val forecastLow = longPreferencesKey("forecast_low_paise")
+        val forecastEveryday = booleanPreferencesKey("forecast_everyday")
     }
 
     /** "0,1,3" → {0, 1, 3}, keeping only the offered choices; "" is no days-before reminders. */
@@ -221,6 +248,12 @@ class PreferencesRepository(private val context: Context) {
                 appLockWaitUntil = p[Keys.appLockWaitUntil] ?: 0,
                 recapNotifiedMonth = p[Keys.recapNotifiedMonth],
                 currencyRates = io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRates(p[Keys.currencyRates]),
+                billBalance = p[Keys.billBalance] ?: true,
+                billSpeed = BillSpeed.entries.firstOrNull { it.name == p[Keys.billSpeed] } ?: BillSpeed.NORMAL,
+                billStay = BillStay.entries.firstOrNull { it.name == p[Keys.billStay] } ?: BillStay.NORMAL,
+                hideBalances = p[Keys.hideBalances] ?: false,
+                forecastLowPaise = p[Keys.forecastLow]?.takeIf { it >= 0 } ?: ForecastPrefs.DEFAULT_LOW,
+                forecastEveryday = p[Keys.forecastEveryday] ?: true,
             )
         }
 
@@ -262,6 +295,12 @@ class PreferencesRepository(private val context: Context) {
     /** Starts the Data Safety clock the first time it's checked; later calls change nothing. */
     suspend fun startDataSafetyClock(millis: Long) = context.dataStore.edit { if (it[Keys.dataSafetySince] == null) it[Keys.dataSafetySince] = millis }
     suspend fun setBillsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.billsEnabled] = enabled }
+    suspend fun setBillBalance(on: Boolean) = context.dataStore.edit { it[Keys.billBalance] = on }
+    suspend fun setBillSpeed(speed: BillSpeed) = context.dataStore.edit { it[Keys.billSpeed] = speed.name }
+    suspend fun setBillStay(stay: BillStay) = context.dataStore.edit { it[Keys.billStay] = stay.name }
+    suspend fun setHideBalances(on: Boolean) = context.dataStore.edit { it[Keys.hideBalances] = on }
+    suspend fun setForecastLow(paise: Long) = context.dataStore.edit { it[Keys.forecastLow] = paise.coerceAtLeast(0) }
+    suspend fun setForecastEveryday(on: Boolean) = context.dataStore.edit { it[Keys.forecastEveryday] = on }
     suspend fun setCardsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.cardsEnabled] = enabled }
     suspend fun setCardReminderDays(days: Set<Int>) = context.dataStore.edit {
         it[Keys.cardDays] = days.filter { d -> d in CardAlertSettings.DAY_CHOICES }.sorted().joinToString(",")

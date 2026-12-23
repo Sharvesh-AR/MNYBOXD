@@ -61,7 +61,7 @@ object CsvImport {
 
     /** RFC 4180 with the separator guessed (comma, semicolon or tab); blank lines skipped. */
     fun parse(text: String): CsvTable {
-        val body = text.removePrefix("﻿")
+        val body = text.removePrefix("\uFEFF")
         val firstLine = body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         val sep = listOf(',', ';', '\t').maxBy { c -> firstLine.count { it == c } }
         val rows = mutableListOf<List<String>>()

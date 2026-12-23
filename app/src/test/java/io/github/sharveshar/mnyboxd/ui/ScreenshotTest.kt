@@ -26,7 +26,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.SavedStateHandle
@@ -191,7 +194,7 @@ class ScreenshotTest {
         // Clear of the dock, which floats over the bottom of the list.
         fun open(text: String) {
             compose.onAllNodesWithText(text).onFirst().performScrollTo()
-            compose.onRoot().performTouchInput { swipeUp() }
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
             settle()
             compose.onAllNodesWithText(text).onFirst().performClick()
             settle()
@@ -201,6 +204,43 @@ class ScreenshotTest {
         open("Lent & borrowed"); shot("loans"); back()
         dark = false
         compose.onNode(tab("Home")).performClick(); shot("home-light")
+        db.close()
+    }
+
+    /** The planning screens and the year, with the sample data. */
+    @Test fun capturePlanScreens() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        fun back() { compose.onNodeWithContentDescription("Back").performClick(); settle() }
+        fun open(label: String) {
+            val row = hasContentDescription(label, substring = true) and androidx.compose.ui.test.hasClickAction() and !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(row)
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+            settle()
+            compose.onNode(row).performClick()
+            settle()
+        }
+        compose.onNode(tab("Budgets")).performClick(); settle()
+        open("Can I afford this?")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("3000")
+        shot("afford"); back()
+        open("Money forecast"); shot("forecast"); back()
+        compose.onNode(tab("Insights")).performClick(); settle()
+        open("Your ${LocalDate.now().year}")
+        for (i in 1..5) { shot("year-$i"); if (i < 5) compose.onNodeWithText("Next").performClick() }
+        back()
+        val zone = java.time.ZoneId.systemDefault()
+        val records = runBlocking { container.repositories.transactions.observeSpendRecords(io.github.sharveshar.mnyboxd.domain.insights.YearMath.range(LocalDate.now().year, zone)).first() }
+        val story = io.github.sharveshar.mnyboxd.domain.insights.YearMath.story(records, LocalDate.now().year, LocalDate.now(), zone)!!
+        for (amounts in listOf(true, false)) {
+            File(out, "year-share-$amounts.png").outputStream().use {
+                io.github.sharveshar.mnyboxd.ui.insights.YearShare.render(story, "Shopping", amounts).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        compose.onNode(tab("Home")).performClick(); shot("home-new")
+        compose.onNodeWithContentDescription("Settings").performClick(); shot("settings-new")
         db.close()
     }
 

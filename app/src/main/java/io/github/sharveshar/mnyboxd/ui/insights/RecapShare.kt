@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.domain.insights.Recap
 import io.github.sharveshar.mnyboxd.update.AppUpdater
@@ -33,7 +34,7 @@ object RecapShare {
     private const val DIR = "shared"
 
     fun render(r: Recap, month: YearMonth, topCategory: String?, amounts: Boolean): Bitmap {
-        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(W, H)
         val c = Canvas(bmp)
         val bg = 0xFF101418.toInt()
         val fg = 0xFFF2F4F5.toInt()
@@ -86,11 +87,14 @@ object RecapShare {
     }
 
     /** Saves [bitmap] and opens the share sheet. */
-    suspend fun share(context: Context, bitmap: Bitmap, month: YearMonth) {
+    suspend fun share(context: Context, bitmap: Bitmap, month: YearMonth) = share(context, bitmap, month.toString(), "Share your month")
+
+    /** [name] ends the file's name ("2026-11", "2026"); [title] heads the share sheet. */
+    suspend fun share(context: Context, bitmap: Bitmap, name: String, title: String) {
         val file = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, DIR).apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            File(dir, "mnyboxd-$month.png").also { f -> f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            File(dir, "mnyboxd-$name.png").also { f -> f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + AppUpdater.AUTHORITY_SUFFIX, file)
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -99,6 +103,6 @@ object RecapShare {
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Share your month").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { context !is android.app.Activity } ?: 0))
+        context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { context !is android.app.Activity } ?: 0))
     }
 }

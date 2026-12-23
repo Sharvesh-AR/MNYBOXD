@@ -248,8 +248,8 @@ and review the diff before committing.
 
 ## Known limitations
 
-* **No app lock.** Anyone who can unlock your phone can open MNYBOXD. Use a strong device lock;
-  biometric app lock is on the roadmap.
+* **App lock is optional.** Until you switch it on, anyone who can unlock your phone can open MNYBOXD.
+  Use a strong device lock too.
 * **Key loss means data loss.** If Android Keystore loses the key (some factory resets or OEM
   issues) or the app is uninstalled without keeping its data, local data is unrecoverable. Keep
   encrypted backups.

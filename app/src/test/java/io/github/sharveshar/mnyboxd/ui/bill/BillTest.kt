@@ -8,6 +8,8 @@ import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +57,19 @@ class BillTest {
         assertTrue(Bill.from(row.copy(type = TransactionType.REFUND), zone).said().contains("Refunded to" to "HDFC Savings"))
         val moved = Bill.from(row.copy(type = TransactionType.TRANSFER, categoryName = null, channel = null, provider = null, description = "", toAccountId = 4, toAccountName = "ICICI Coral"), zone)
         assertEquals(listOf("From" to "HDFC Savings", "To" to "ICICI Coral"), moved.said())
+    }
+
+    @Test fun `the balance is only on a bill that's given one, and a card shows what's owed`() {
+        assertEquals(null, Bill.from(row, zone).balance)
+        assertEquals(BillLine("Balance now", "₹12,400.50"), Bill.balanceLine(AccountType.SAVINGS, 12_400_50))
+        assertEquals(BillLine("Owed on card", "₹900.00"), Bill.balanceLine(AccountType.CREDIT_CARD, -900_00))
+        assertEquals("Card credit", Bill.balanceLine(AccountType.CREDIT_CARD, 100).label)
+    }
+
+    @Test fun `each speed is quicker than the last, and a budget warning always stays longer`() {
+        val speeds = BillSpeed.entries.map { it.printMs }
+        assertEquals(speeds.sortedDescending(), speeds)
+        BillStay.entries.forEach { assertTrue(BillPace(stay = it).staysMs(true) > BillPace(stay = it).staysMs(false)) }
     }
 
     @Test fun `paper only ever moves out of the printer, from nothing to all of it`() {

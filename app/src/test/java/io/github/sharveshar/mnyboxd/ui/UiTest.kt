@@ -33,6 +33,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import io.github.sharveshar.mnyboxd.AppContainer
@@ -373,6 +376,60 @@ class UiTest {
             assertTrue(compose.onAllNodesWithText("₹5.00", substring = true).fetchSemanticsNodes().isNotEmpty())
         } finally {
             runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setBillsEnabled(true) } }
+        }
+    }
+
+    private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun `the eye on home covers balances everywhere, and uncovers them`() {
+        try {
+            launchApp()
+            compose.onNodeWithContentDescription("Hide balances").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(savedPreferences().hideBalances)
+            compose.onNode(dockTab("Accounts")).performClick()
+            shown("Net worth")
+            // Net worth, assets, owed on cards, and the Cash account's row.
+            assertEquals(4, compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().size)
+            assertTrue(compose.onAllNodes(hasContentDescription("Cash", substring = true) and hasContentDescription("rupees", substring = true)).fetchSemanticsNodes().isEmpty())
+            compose.onNode(dockTab("Home")).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Show balances").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().isEmpty() }
+        } finally {
+            runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setHideBalances(false) } }
+        }
+    }
+
+    @Test fun `can I afford this answers as a price is typed, and opens quick add with it`() {
+        launchApp()
+        compose.onNode(dockTab("Budgets")).performClick()
+        shown("Overall budget")
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Can I afford this?", substring = true))
+        // Clear of the dock, which floats over the bottom of the list.
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Can I afford this?", substring = true)).performClick()
+        waitFor("Type a price")
+        compose.onNode(hasSetTextAction()).performTextInput("250")
+        // Nothing in the seeded Cash wallet yet.
+        waitFor("Not right now")
+        waitFor("₹250 more than you have")
+        compose.onNodeWithText("I bought it: add").performScrollTo().performClick()
+        compose.waitUntil(5_000) { sheetOpen() }
+        waitFor("₹250")
+        assertTrue(runBlocking { db.transactionDao().getAll() }.isEmpty())
+    }
+
+    @Test fun `bill speed is chosen in settings`() {
+        try {
+            launchApp()
+            compose.onNodeWithContentDescription("Settings").performClick()
+            shown("Print a bill")
+            compose.onNodeWithContentDescription("Printing speed: Fast").performScrollTo().performClick()
+            stepUntil(5_000) { savedPreferences().billSpeed == io.github.sharveshar.mnyboxd.data.prefs.BillSpeed.FAST }
+        } finally {
+            runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setBillSpeed(io.github.sharveshar.mnyboxd.data.prefs.BillSpeed.NORMAL) } }
         }
     }
 

@@ -68,6 +68,12 @@ class ExpenseCheckInTest {
 
     @After fun tearDown() = db.close()
 
+    /** Expense Check-in's own alarms (the morning run of 2.15 sets one too). */
+    private fun checkInAlarms() = alarms.scheduledAlarms.filter { a ->
+        a.operation?.let { shadowOf(it).savedIntent.component?.className } == ExpenseCheckInReceiver::class.java.name
+    }
+    private fun nextCheckIn() = checkInAlarms().minByOrNull { it.triggerAtTime }
+
     private fun record(type: TransactionType, hour: Int) = io {
         val cash = db.accountDao().getAll().first().id
         val category = db.categoryDao().getAll().first { it.key == if (type == TransactionType.INCOME) "salary" else "food" }.id
@@ -90,7 +96,7 @@ class ExpenseCheckInTest {
         io { ExpenseCheckIn.onAlarm(context, at(20, 30)) }
         assertEquals(0, notifications.size)
         // And tomorrow's 7 PM is already set.
-        assertEquals(today.plusDays(1).atTime(19, 0).atZone(zone).toInstant().toEpochMilli(), alarms.peekNextScheduledAlarm()?.triggerAtTime)
+        assertEquals(today.plusDays(1).atTime(19, 0).atZone(zone).toInstant().toEpochMilli(), nextCheckIn()?.triggerAtTime)
     }
 
     @Test fun `an expense recorded today means no reminder, and income doesn't count`() {
@@ -117,17 +123,17 @@ class ExpenseCheckInTest {
 
     @Test fun `switching it off cancels the alarm, and on sets the next 7 PM`() {
         io { ExpenseCheckIn.setEnabled(context, false) }
-        assertNull(alarms.peekNextScheduledAlarm())
+        assertNull(nextCheckIn())
         io { ExpenseCheckIn.onAlarm(context, at(19, 1)) }
         assertEquals(0, notifications.size)
 
         io { ExpenseCheckIn.setEnabled(context, true) }
-        val next = alarms.peekNextScheduledAlarm()!!.triggerAtTime
+        val next = nextCheckIn()!!.triggerAtTime
         assertEquals(LocalTime.of(19, 0), java.time.Instant.ofEpochMilli(next).atZone(zone).toLocalTime())
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, checkInAlarms().size)
         // Scheduling again (every app start does) never adds a second alarm.
         io { ExpenseCheckIn.schedule(context) }
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, checkInAlarms().size)
     }
 
     @Test fun `without notification permission it stays quiet and doesn't use up the day`() {
@@ -135,6 +141,6 @@ class ExpenseCheckInTest {
         io { ExpenseCheckIn.onAlarm(context, at(19, 1)) }
         assertEquals(0, notifications.size)
         assertNull(io { container.preferences.preferences.first() }.checkInHandledDay)
-        assertTrue(alarms.scheduledAlarms.isNotEmpty())
+        assertTrue(checkInAlarms().isNotEmpty())
     }
 }

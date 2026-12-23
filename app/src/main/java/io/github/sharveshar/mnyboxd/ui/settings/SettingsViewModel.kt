@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -66,6 +68,10 @@ class SettingsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setSecureScreen(enabled: Boolean) = viewModelScope.launch { prefs.setSecureScreen(enabled) }
     fun setBillsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBillsEnabled(enabled) }
+    fun setBillBalance(on: Boolean) = viewModelScope.launch { prefs.setBillBalance(on) }
+    fun setBillSpeed(speed: BillSpeed) = viewModelScope.launch { prefs.setBillSpeed(speed) }
+    fun setBillStay(stay: BillStay) = viewModelScope.launch { prefs.setBillStay(stay) }
+    fun setHideBalances(on: Boolean) = viewModelScope.launch { prefs.setHideBalances(on) }
     fun setCardsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setCardsEnabled(enabled) }
     fun setAutoUpdateCheck(enabled: Boolean) = viewModelScope.launch { prefs.setAutoUpdateCheck(enabled) }
     fun consumeMessage() { _message.value = null }

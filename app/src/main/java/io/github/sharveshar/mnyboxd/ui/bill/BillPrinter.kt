@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.bill
 
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -94,9 +96,15 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** How fast a bill prints and how long it stays: the user's choice in Settings. */
+data class BillPace(val speed: BillSpeed = BillSpeed.NORMAL, val stay: BillStay = BillStay.NORMAL) {
+    /** A budget warning needs longer to read, whatever the setting. */
+    fun staysMs(withAlert: Boolean): Long = if (withAlert) stay.ms + ALERT_EXTRA_MS else stay.ms
+}
+
 /** One bill going through the printer. */
 @Stable
-class BillJob internal constructor(val bill: Bill, val spoken: String, val alert: BudgetAlert?) {
+class BillJob internal constructor(val bill: Bill, val spoken: String, val alert: BudgetAlert?, val pace: BillPace) {
     internal val file = CompletableDeferred<Unit>()
 }
 
@@ -116,8 +124,8 @@ class BillPrinter {
     /** The Activity tab in the dock, while there is one. Bills fly into it. */
     internal var activityTab: LayoutCoordinates? = null
 
-    fun print(bill: Bill, spoken: String, alert: BudgetAlert?) {
-        job = BillJob(bill, spoken, alert)
+    fun print(bill: Bill, spoken: String, alert: BudgetAlert?, pace: BillPace = BillPace()) {
+        job = BillJob(bill, spoken, alert, pace)
     }
 
     /** Sends the bill off now instead of when its time is up. */
@@ -138,12 +146,9 @@ val LocalBillPrinter = staticCompositionLocalOf<BillPrinter?> { null }
 private const val SHEET_MS = 130
 /** The slot is in place before any paper shows. */
 private const val SLOT_LEAD_MS = 90
-private const val PRINT_MS = 620
 private const val FLY_MS = 430
 
-/** How long a finished bill stays: long enough to read it and reach for Add more. */
-internal const val BILL_STAYS_MS = 1_700L
-internal const val BILL_STAYS_WITH_ALERT_MS = 3_000L
+private const val ALERT_EXTRA_MS = 1_300L
 private const val TILT = -1.3f
 
 private val Away = CubicBezierEasing(0.5f, 0f, 0.75f, 0.75f)
@@ -181,7 +186,7 @@ private fun PrintingBill(printer: BillPrinter, job: BillJob, onAddMore: (Bill) -
     val haptics = LocalHapticFeedback.current
     val accessibility = LocalAccessibilityManager.current
     val scope = rememberCoroutineScope()
-    val rows = job.bill.lines.size + 4
+    val rows = job.bill.lines.size + 4 + (if (job.bill.balance != null) 1 else 0)
 
     val slot = remember { Animatable(if (reduced) 1f else 0f) }
     val feed = remember { Animatable(if (reduced) 1f else 0f) }
@@ -204,7 +209,7 @@ private fun PrintingBill(printer: BillPrinter, job: BillJob, onAddMore: (Bill) -
             // Feed the paper, with a light tick for every line. Asked to leave already? Finish fast.
             var line = 0
             val printing = launch {
-                feed.animateTo(1f, tween(PRINT_MS, easing = LinearEasing)) {
+                feed.animateTo(1f, tween(job.pace.speed.printMs, easing = LinearEasing)) {
                     val now = (value * rows).toInt()
                     if (now > line && now < rows) {
                         line = now
@@ -225,7 +230,7 @@ private fun PrintingBill(printer: BillPrinter, job: BillJob, onAddMore: (Bill) -
         ready = true
         if (!reduced) launch { actions.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f)) }
 
-        val base = if (job.alert != null) BILL_STAYS_WITH_ALERT_MS else BILL_STAYS_MS
+        val base = job.pace.staysMs(withAlert = job.alert != null)
         val stays = accessibility?.calculateRecommendedTimeoutMillis(base, containsIcons = true, containsText = true, containsControls = true) ?: base
         do {
             select {
