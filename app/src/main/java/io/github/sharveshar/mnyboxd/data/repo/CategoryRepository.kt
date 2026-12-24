@@ -23,6 +23,8 @@ data class MergePreview(
     val favourites: Int,
     /** The usual limit of the one that goes, if it has one. */
     val usualBefore: BudgetEntity?,
+    /** How many months it has a limit of their own in. */
+    val monthLimits: Int,
     val budget: BudgetMerge,
 )
 
@@ -91,14 +93,16 @@ class CategoryRepository(private val db: MnyboxdDatabase, private val clock: () 
     /** What merging [from] into [into] would do, or null if it can't be done. Changes nothing. */
     suspend fun previewMerge(from: Long, into: Long): MergePreview? = db.withTransaction {
         val (a, b) = pair(from, into) ?: return@withTransaction null
+        val book = BudgetBook(db.budgetDao().getAll(), db.budgetDao().getOverrides())
         MergePreview(
             from = a, into = b,
             transactions = dao.countTransactions(from),
             subscriptions = dao.subscriptionsIn(from).size,
             repeating = dao.recurringIn(from).size,
             favourites = dao.favouritesIn(from).size,
-            usualBefore = db.budgetDao().getForCategory(from),
-            budget = BudgetMerge.plan(from, into, BudgetBook(db.budgetDao().getAll(), db.budgetDao().getOverrides())),
+            usualBefore = book.usual.firstOrNull { it.categoryId == from },
+            monthLimits = book.overrides.count { it.categoryId == from },
+            budget = BudgetMerge.plan(from, into, book),
         )
     }
 
