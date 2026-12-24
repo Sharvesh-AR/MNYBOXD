@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.transactions
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,80 +109,86 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
 
     val list = rememberLazyListState()
     LaunchedEffect(viewModel) { viewModel.fromTheTop.collect { list.scrollToItem(0) } }
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    BackHandler(enabled = selection.active, onBack = viewModel::clearSelection)
 
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
-        item(key = "title") {
-            Text(
-                "Transactions",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.lg, bottom = Space.md).semantics { heading() },
-            )
-        }
-        item(key = "search") {
-            OutlinedTextField(
-                value = query,
-                onValueChange = viewModel::setQuery,
-                placeholder = { Text("Search notes, places or amounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { viewModel.setQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") } }) else null,
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = Mnyboxd.colors.card,
-                    focusedContainerColor = Mnyboxd.colors.card,
-                    unfocusedBorderColor = Mnyboxd.colors.card,
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
-            )
-        }
-        item(key = "filters") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Space.gutter, vertical = Space.md),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
-                item {
-                    SelectChip(state.type != null, state.type?.label ?: "Type", { popup = FilterPopup.TYPE }, Modifier.originAnchor(typeAnchor))
-                }
-                item {
-                    SelectChip(state.categoryId != null, state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "Category", { popup = FilterPopup.CATEGORY }, Modifier.originAnchor(categoryAnchor))
-                }
-                item {
-                    SelectChip(state.accountId != null, state.accounts.firstOrNull { it.id == state.accountId }?.name ?: "Account", { popup = FilterPopup.ACCOUNT }, Modifier.originAnchor(accountAnchor))
-                }
-                item {
-                    SelectChip(state.dateLabel != null, state.dateLabel ?: "Date", { popup = FilterPopup.DATE }, Modifier.originAnchor(dateAnchor))
-                }
-                item {
-                    SelectChip(state.amountLabel != null, state.amountLabel ?: "Amount", { popup = FilterPopup.AMOUNT }, Modifier.originAnchor(amountAnchor))
-                }
-                if (state.trips.isNotEmpty() || state.tripId != null) {
+    val topInset = contentPadding.calculateTopPadding()
+    val changes = rememberCoroutineScope()
+    ListUnderBar(list, topInset, bar = if (selection.active) ({ SelectionBar(selection, viewModel, changes, topInset) }) else null) { top ->
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = contentPadding.calculateBottomPadding())) {
+            item(key = "title") {
+                Text(
+                    "Transactions",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.lg, bottom = Space.md).semantics { heading() },
+                )
+            }
+            item(key = "search") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = viewModel::setQuery,
+                    placeholder = { Text("Search notes, places or amounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { viewModel.setQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") } }) else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = Mnyboxd.colors.card,
+                        focusedContainerColor = Mnyboxd.colors.card,
+                        unfocusedBorderColor = Mnyboxd.colors.card,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
+                )
+            }
+            item(key = "filters") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Space.gutter, vertical = Space.md),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
                     item {
-                        SelectChip(state.tripId != null, state.trips.firstOrNull { it.id == state.tripId }?.name ?: "Trip", { popup = FilterPopup.TRIP }, Modifier.originAnchor(tripAnchor))
+                        SelectChip(state.type != null, state.type?.label ?: "Type", { popup = FilterPopup.TYPE }, Modifier.originAnchor(typeAnchor))
+                    }
+                    item {
+                        SelectChip(state.categoryId != null, state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "Category", { popup = FilterPopup.CATEGORY }, Modifier.originAnchor(categoryAnchor))
+                    }
+                    item {
+                        SelectChip(state.accountId != null, state.accounts.firstOrNull { it.id == state.accountId }?.name ?: "Account", { popup = FilterPopup.ACCOUNT }, Modifier.originAnchor(accountAnchor))
+                    }
+                    item {
+                        SelectChip(state.dateLabel != null, state.dateLabel ?: "Date", { popup = FilterPopup.DATE }, Modifier.originAnchor(dateAnchor))
+                    }
+                    item {
+                        SelectChip(state.amountLabel != null, state.amountLabel ?: "Amount", { popup = FilterPopup.AMOUNT }, Modifier.originAnchor(amountAnchor))
+                    }
+                    if (state.trips.isNotEmpty() || state.tripId != null) {
+                        item {
+                            SelectChip(state.tripId != null, state.trips.firstOrNull { it.id == state.tripId }?.name ?: "Trip", { popup = FilterPopup.TRIP }, Modifier.originAnchor(tripAnchor))
+                        }
+                    }
+                    if (state.hasFilters) {
+                        item { SelectChip(false, "Clear", viewModel::clearFilters, icon = Icons.Rounded.FilterAltOff) }
                     }
                 }
-                if (state.hasFilters) {
-                    item { SelectChip(false, "Clear", viewModel::clearFilters, icon = Icons.Rounded.FilterAltOff) }
+            }
+            transactionGroups(state, onOpen, onDelete = deleteWithUndo, selected = selection.ids, onToggle = viewModel::toggle)
+            if (!state.loading && state.groups.isEmpty()) {
+                item(key = "empty") {
+                    if (state.hasFilters) {
+                        EmptyState(Icons.Rounded.FilterAltOff, "No matches", "Nothing matches these filters.", action = { TextButton(onClick = viewModel::clearFilters) { Text("Clear filters") } })
+                    } else {
+                        EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "No transactions yet", "Everything you record appears here, grouped by day.")
+                    }
                 }
             }
-        }
-        transactionGroups(state, onOpen, onDelete = deleteWithUndo)
-        if (!state.loading && state.groups.isEmpty()) {
-            item(key = "empty") {
-                if (state.hasFilters) {
-                    EmptyState(Icons.Rounded.FilterAltOff, "No matches", "Nothing matches these filters.", action = { TextButton(onClick = viewModel::clearFilters) { Text("Clear filters") } })
-                } else {
-                    EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "No transactions yet", "Everything you record appears here, grouped by day.")
+            if (state.truncated) {
+                item(key = "truncated") {
+                    Text(
+                        "Showing the latest ${state.totalCount}. Use filters to narrow down older records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Mnyboxd.colors.muted,
+                        modifier = Modifier.padding(Space.gutter),
+                    )
                 }
-            }
-        }
-        if (state.truncated) {
-            item(key = "truncated") {
-                Text(
-                    "Showing the latest ${state.totalCount}. Use filters to narrow down older records.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Mnyboxd.colors.muted,
-                    modifier = Modifier.padding(Space.gutter),
-                )
             }
         }
     }
@@ -247,7 +254,12 @@ fun LazyListScope.transactionGroups(
     onOpen: (Long) -> Unit,
     /** Swipe left to delete (with Undo). Returns false if the row couldn't be deleted. */
     onDelete: (suspend (TransactionRow) -> Boolean)? = null,
+    /** The rows chosen for a change to many at once. */
+    selected: Set<Long> = emptySet(),
+    /** Touch and hold chooses a row, and while any is chosen a tap does too. Null: rows can't be chosen. */
+    onToggle: ((Long) -> Unit)? = null,
 ) {
+    val selecting = onToggle != null && selected.isNotEmpty()
     state.groups.forEach { g ->
         stickyHeader(key = "h" + g.date) {
             Row(
@@ -264,8 +276,14 @@ fun LazyListScope.transactionGroups(
             if (onDelete == null) {
                 TransactionListItem(row, onClick = { onOpen(row.id) }, modifier = Modifier.animateItem().sharedContainer("tx-${row.id}", 0))
             } else {
-                SwipeToDelete(onDelete = { onDelete(row) }, modifier = Modifier.animateItem()) {
-                    TransactionListItem(row, onClick = { onOpen(row.id) }, modifier = Modifier.sharedContainer("tx-${row.id}", 0))
+                SwipeToDelete(onDelete = { onDelete(row) }, enabled = !selecting, modifier = Modifier.animateItem()) {
+                    TransactionListItem(
+                        row,
+                        onClick = { if (selecting) onToggle(row.id) else onOpen(row.id) },
+                        modifier = Modifier.sharedContainer("tx-${row.id}", 0),
+                        selected = if (selecting) row.id in selected else null,
+                        onLongClick = onToggle?.let { { it(row.id) } },
+                    )
                 }
             }
         }
@@ -304,16 +322,17 @@ fun rememberDeleteWithUndo(): suspend (TransactionRow) -> Boolean {
  * (an expense with refunds) the row springs back. Screen readers get a "Delete" action instead.
  */
 @Composable
-private fun SwipeToDelete(onDelete: suspend () -> Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun SwipeToDelete(onDelete: suspend () -> Boolean, enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     SwipeToDismissBox(
         state = state,
         modifier = modifier.semantics {
-            customActions = listOf(CustomAccessibilityAction("Delete") { scope.launch { onDelete() }; true })
+            if (enabled) customActions = listOf(CustomAccessibilityAction("Delete") { scope.launch { onDelete() }; true })
         },
         enableDismissFromStartToEnd = false,
+        gesturesEnabled = enabled,
         onDismiss = { value ->
             if (value == SwipeToDismissBoxValue.EndToStart) {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)

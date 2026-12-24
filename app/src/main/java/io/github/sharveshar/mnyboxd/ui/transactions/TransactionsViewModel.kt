@@ -10,7 +10,10 @@ import androidx.lifecycle.viewModelScope
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.TransactionRow
+import io.github.sharveshar.mnyboxd.data.repo.BulkResult
+import io.github.sharveshar.mnyboxd.data.repo.BulkUndo
 import io.github.sharveshar.mnyboxd.data.repo.TransactionFilter
+import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import io.github.sharveshar.mnyboxd.ui.common.AccountUi
 import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import io.github.sharveshar.mnyboxd.core.money.Money
@@ -107,7 +111,7 @@ data class TransactionsUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class TransactionsViewModel(
-    repos: Repositories,
+    private val repos: Repositories,
     private val handle: SavedStateHandle,
     /** When set, the list is locked to one account (account detail screen). */
     private val fixedAccountId: Long? = null,
@@ -171,6 +175,42 @@ class TransactionsViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsUiState())
 
+    private val picked = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** What's chosen, for a change to many at once. Only ever rows the list shows: what a filter hides is let go. */
+    val selection: StateFlow<Selection> = combine(state, picked, repos.categories.observeAll()) { s, ids, categories ->
+        if (ids.isEmpty()) return@combine Selection()
+        val shown = s.groups.flatMap { it.rows }
+        val rows = shown.filter { it.id in ids }
+        if (!s.loading && rows.size < ids.size) picked.value = rows.mapTo(HashSet()) { it.id }
+        val out = rows.any { it.type == TransactionType.EXPENSE || it.type == TransactionType.REFUND }
+        val income = rows.any { it.type == TransactionType.INCOME }
+        val ledger = repos.loans.ledgerAccountId()
+        Selection(
+            ids = rows.mapTo(HashSet()) { it.id },
+            netPaise = rows.sumOf(::signed),
+            all = rows.size == shown.size,
+            categories = categories.filter { !it.archived && if (it.kind == CategoryKind.INCOME) income else out }
+                .map { it.id to if (out && income && it.kind == CategoryKind.INCOME) "${it.name} (income)" else it.name },
+            trips = s.trips.filter { !it.archived },
+            accounts = s.accounts.filter { !it.archived && it.id != ledger },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Selection())
+
+    fun toggle(id: Long) { picked.update { if (id in it) it - id else it + id } }
+    fun selectAll() { picked.value = state.value.groups.flatMapTo(HashSet()) { g -> g.rows.map { it.id } } }
+    fun clearSelection() { picked.value = emptySet() }
+
+    suspend fun changeCategory(id: Long): BulkResult = withSelected { repos.bulk.setCategory(it, id) }
+    suspend fun changeTrip(id: Long?): BulkResult = withSelected { repos.bulk.setTrip(it, id) }
+    suspend fun changeAccount(id: Long): BulkResult = withSelected { repos.bulk.setAccount(it, id) }
+    suspend fun deleteSelected(): BulkResult = withSelected { repos.bulk.delete(it) }
+    suspend fun undo(undo: BulkUndo): Int = repos.bulk.undo(undo)
+
+    /** Exactly what the bar counts, and nothing is chosen afterwards. */
+    private suspend fun withSelected(change: suspend (Set<Long>) -> BulkResult): BulkResult =
+        change(selection.value.ids).also { clearSelection() }
+
     private val starts = Channel<Unit>(Channel.CONFLATED)
 
     /** Once for each [ActivityRequest]: the list starts again from the top. */
@@ -214,18 +254,18 @@ class TransactionsViewModel(
     private fun range(days: DateSpan?): Pair<Long, Long> =
         if (days == null) 0L to Long.MAX_VALUE else TimeRange.span(days, zone()).let { it.startMillis to it.endMillis }
 
+    /** Money in counts up, money out counts down, and a transfer is neither. */
+    private fun signed(row: TransactionRow): Long = when (row.type) {
+        TransactionType.EXPENSE -> -row.amountPaise
+        TransactionType.INCOME, TransactionType.REFUND -> row.amountPaise
+        TransactionType.TRANSFER -> 0L
+    }
+
     private fun group(rows: List<TransactionRow>, today: LocalDate): List<DayGroup> {
         val z = zone()
         return rows.groupBy { Instant.ofEpochMilli(it.occurredAt).atZone(z).toLocalDate() }
             .map { (date, list) ->
-                val net = list.sumOf {
-                    when (it.type) {
-                        TransactionType.EXPENSE -> -it.amountPaise
-                        TransactionType.INCOME, TransactionType.REFUND -> it.amountPaise
-                        TransactionType.TRANSFER -> 0L
-                    }
-                }
-                DayGroup(date, Formats.relativeDay(date, today), net, list)
+                DayGroup(date, Formats.relativeDay(date, today), list.sumOf(::signed), list)
             }
     }
 

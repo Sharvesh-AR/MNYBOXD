@@ -3,6 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.components
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -348,7 +351,17 @@ private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
 /** One transaction in a list. Amount sign and colour carry meaning; nothing else is coloured. */
 @Composable
-fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modifier = Modifier, showTime: Boolean = true, date: String? = null) {
+fun TransactionListItem(
+    row: TransactionRow,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showTime: Boolean = true,
+    date: String? = null,
+    /** While rows are being chosen: whether this one is. Null otherwise. */
+    selected: Boolean? = null,
+    /** Touch and hold, to start choosing rows. */
+    onLongClick: (() -> Unit)? = null,
+) {
     val palette = Mnyboxd.colors.categoryPalette
     val (icon, tint) = when (row.type) {
         TransactionType.TRANSFER -> CategoryIcons.transfer to MaterialTheme.colorScheme.secondary
@@ -382,15 +395,22 @@ fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modi
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = "Open transaction", onClick = onClick)
+            .then(if (selected == true) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) else Modifier)
+            .combinedClickable(
+                onClickLabel = when (selected) { null -> "Open transaction"; true -> "Unselect"; false -> "Select" },
+                onLongClickLabel = if (onLongClick != null && selected == null) "Select" else null,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .heightIn(min = 64.dp)
             .padding(horizontal = Space.gutter, vertical = Space.sm)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title, ${row.type.label}, ${spokenAmount(row.amountPaise)}, $subtitle"
+                if (selected != null) this.selected = selected
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon, tint)
+        IconBadge(if (selected == true) Icons.Rounded.Check else icon, if (selected == true) MaterialTheme.colorScheme.primary else tint)
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
