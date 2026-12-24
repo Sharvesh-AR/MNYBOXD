@@ -60,14 +60,27 @@ Every version is on the [releases page](https://github.com/Sharvesh-AR/MNYBOXD/r
 
 ### Add it in seconds
 
-<table>
+<table align="left">
   <tr>
-    <td align="center"><img src="docs/screenshots/quick-add.png" width="190" alt="Quick Add: favourites, categories and a keypad, with the category picked from the note"><br><b>Quick Add</b></td>
-    <td align="center"><img src="docs/screenshots/bank-message.png" width="190" alt="Quick Add filled in from a bank's message"><br><b>From a bank's message</b></td>
-    <td align="center"><img src="docs/screenshots/activity.png" width="190" alt="Every transaction, grouped by day"><br><b>Activity</b></td>
-    <td align="center"><img src="docs/screenshots/select-many.png" width="190" alt="Four transactions chosen, with a bar to change or delete them"><br><b>Many at once</b></td>
+    <td align="center"><img src="docs/screenshots/quick-add.png" width="176" alt="Quick Add: favourites, categories and a keypad, with the category picked from the note"><br><b>Quick Add</b></td>
+    <td align="center"><img src="docs/screenshots/bank-message.png" width="176" alt="Quick Add filled in from a bank's message"><br><b>Bank messages</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/csv-import.png" width="176" alt="A bank statement read and ready to import, with a preview of its rows"><br><b>Import from CSV</b></td>
+    <td align="center"><img src="docs/screenshots/activity.png" width="176" alt="Every transaction, grouped by day"><br><b>Activity</b></td>
   </tr>
 </table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/note-suggestions.png" width="176" alt="Typing the letter m offers Metro, Movie night and other notes used before"><br><b>Note suggestions</b></td>
+    <td align="center"><img src="docs/screenshots/split.png" width="176" alt="A bill of 2,400 rupees split equally between three people"><br><b>Split with friends</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/search.png" width="176" alt="Searching for petrol, with filters for type, category, account, date and amount"><br><b>Search</b></td>
+    <td align="center"><img src="docs/screenshots/select-many.png" width="176" alt="Four transactions chosen, with a bar to change or delete them"><br><b>Many at once</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 **The quick way**
 
@@ -99,14 +112,27 @@ Every version is on the [releases page](https://github.com/Sharvesh-AR/MNYBOXD/r
 
 ### Know where you stand
 
-<table>
+<table align="left">
   <tr>
-    <td align="center"><img src="docs/screenshots/safe-to-spend.png" width="190" alt="What you can spend each day, and how it's worked out"><br><b>Safe to spend</b></td>
-    <td align="center"><img src="docs/screenshots/budgets.png" width="190" alt="A monthly budget, and category budgets by day, week and month"><br><b>Budgets</b></td>
-    <td align="center"><img src="docs/screenshots/calendar.png" width="190" alt="A month of spending, each day shaded by how much was spent"><br><b>Spending calendar</b></td>
-    <td align="center"><img src="docs/screenshots/places.png" width="190" alt="Places ranked by how much was spent at each"><br><b>Top places</b></td>
+    <td align="center"><img src="docs/screenshots/safe-to-spend.png" width="176" alt="What you can spend each day, and how it's worked out"><br><b>Safe to spend</b></td>
+    <td align="center"><img src="docs/screenshots/budgets.png" width="176" alt="A monthly budget, and category budgets by day, week and month"><br><b>Budgets</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/place.png" width="176" alt="One place: this month, what you usually pay, a six-month chart and its payments"><br><b>Each place</b></td>
+    <td align="center"><img src="docs/screenshots/dates.png" width="176" alt="Choosing 7 to 20 December on a calendar"><br><b>Any dates you like</b></td>
   </tr>
 </table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/calendar.png" width="176" alt="A month of spending, each day shaded by how much was spent"><br><b>Spending calendar</b></td>
+    <td align="center"><img src="docs/screenshots/places.png" width="176" alt="Places ranked by how much was spent at each"><br><b>Top places</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/month-start.png" width="176" alt="Choosing the 25th as the day your month starts"><br><b>Your own month</b></td>
+    <td align="center"><img src="docs/screenshots/year.png" width="176" alt="The year recap: where the money went"><br><b>Year recap</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 **Every day**
 
@@ -127,20 +153,27 @@ Both recaps make a picture to share, with or without the amounts.
 
 ### Plan ahead
 
-<table>
+<table align="left">
   <tr>
-    <td align="center"><img src="docs/screenshots/afford.png" width="190" alt="Can I afford this? Yes, and what it changes"><br><b>Can I afford this?</b></td>
-    <td align="center"><img src="docs/screenshots/forecast.png" width="190" alt="The balance over the next 30 days, and what's coming up"><br><b>Money forecast</b></td>
-    <td align="center"><img src="docs/screenshots/goals.png" width="190" alt="Savings goals with progress"><br><b>Savings goals</b></td>
-    <td align="center"><img src="docs/screenshots/subscriptions.png" width="190" alt="Subscriptions due in the next 30 days"><br><b>Subscriptions</b></td>
+    <td align="center"><img src="docs/screenshots/afford.png" width="176" alt="Can I afford this? Yes, and what it changes"><br><b>Can I afford this?</b></td>
+    <td align="center"><img src="docs/screenshots/forecast.png" width="176" alt="The balance over the next 30 days, and what's coming up"><br><b>Money forecast</b></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/loans.png" width="190" alt="Money lent and borrowed"><br><b>Lent &amp; borrowed</b></td>
-    <td align="center"><img src="docs/screenshots/cards.png" width="190" alt="Credit cards: what's owed, bills to pay and limits"><br><b>Credit cards</b></td>
-    <td align="center"><img src="docs/screenshots/trip.png" width="190" alt="A trip to Bangkok, in rupees and baht"><br><b>Trips</b></td>
-    <td align="center"><img src="docs/screenshots/year.png" width="190" alt="The year recap: where the money went"><br><b>Year recap</b></td>
+    <td align="center"><img src="docs/screenshots/goals.png" width="176" alt="Savings goals with progress"><br><b>Savings goals</b></td>
+    <td align="center"><img src="docs/screenshots/loans.png" width="176" alt="Money lent and borrowed"><br><b>Lent &amp; borrowed</b></td>
   </tr>
 </table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/repeating.png" width="176" alt="Salary, rent and other repeating transactions, with what comes in and goes out a month"><br><b>Repeating</b></td>
+    <td align="center"><img src="docs/screenshots/subscriptions.png" width="176" alt="Subscriptions due in the next 30 days"><br><b>Subscriptions</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/cards.png" width="176" alt="Credit cards: what's owed, bills to pay and limits"><br><b>Credit cards</b></td>
+    <td align="center"><img src="docs/screenshots/trip.png" width="176" alt="A trip to Bangkok, in rupees and baht"><br><b>Trips</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 **Before you spend**
 
@@ -161,10 +194,19 @@ Both recaps make a picture to share, with or without the amounts.
 
 ### Money that adds up
 
-<table>
+<table align="left">
   <tr>
-    <td align="center"><img src="docs/screenshots/accounts.png" width="190" alt="Bank accounts, cash and cards with net worth"><br><b>Accounts</b></td>
-    <td>
+    <td align="center"><img src="docs/screenshots/accounts.png" width="176" alt="Bank accounts, cash and cards with net worth"><br><b>Accounts</b></td>
+    <td align="center"><img src="docs/screenshots/account.png" width="176" alt="One account: its balance and its transactions by day"><br><b>Each account</b></td>
+  </tr>
+</table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/transaction.png" width="176" alt="One transaction, with buttons to add it again, attach a receipt, edit or refund it"><br><b>Each transaction</b></td>
+    <td align="center"><img src="docs/screenshots/fix-balance.png" width="176" alt="Typing the real balance, and choosing to count the difference as income or only fix the balance"><br><b>Fix balance</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 * **Every kind of account:** savings, current, cash, wallets, debit cards and credit cards, with your net worth and card dues.
 * **Made for how India pays:** UPI, cards, cash and net banking. A UPI payment comes out of your bank once, a debit card uses its linked account, and paying a credit card bill is a transfer, not spending twice.
@@ -172,16 +214,25 @@ Both recaps make a picture to share, with or without the amounts.
 * **Refunds**, full or partial, are linked to the expense they belong to and taken off your spending.
 * **Exact to the paisa**, and a double tap never saves twice.
 
-</td>
-  </tr>
-</table>
-
 ### Make it yours
 
 <p align="center">
-  <img src="docs/screenshots/widgets.png" width="560" align="middle" alt="The five widgets: Quick Add, Monthly overview, Add income, Spending trend and Favourites">&nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/home-light.png" width="180" align="middle" alt="Home in Mono Light">
+  <img src="docs/screenshots/widgets.png" width="620" alt="The five widgets: Quick Add, Monthly overview, Add income, Spending trend and Favourites">
 </p>
+
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/categories.png" width="176" alt="Categories, each with a handle to drag it"><br><b>Your own order</b></td>
+    <td align="center"><img src="docs/screenshots/merge.png" width="176" alt="Merging Snacks into Food and Dining: six transactions move, and it can be undone"><br><b>Merge two into one</b></td>
+  </tr>
+</table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/features.png" width="176" alt="A switch for each extra feature"><br><b>Only what you use</b></td>
+    <td align="center"><img src="docs/screenshots/home-light.png" width="176" alt="Home in Mono Light"><br><b>Mono Light</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 * **Five widgets:** Quick Add, Add income, Favourites, Monthly overview and Spending trend. They resize, follow your theme and stay up to date.
 * **Mono Dark and Mono Light**, or match your phone. The app icon follows dark mode too.
@@ -194,6 +245,20 @@ Both recaps make a picture to share, with or without the amounts.
 * **Easy to start:** a five-step tour the first time, and you can skip it.
 
 ## Private by design
+
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/app-lock.png" width="176" alt="The lock screen, asking for a PIN, a fingerprint or a face"><br><b>App lock</b></td>
+    <td align="center"><img src="docs/screenshots/hidden-balances.png" width="176" alt="Home with the balance covered by dots"><br><b>Hidden balances</b></td>
+  </tr>
+</table>
+<table align="left">
+  <tr>
+    <td align="center"><img src="docs/screenshots/auto-backup.png" width="176" alt="Automatic backup: every day, keeping the last seven"><br><b>Automatic backup</b></td>
+    <td align="center"><img src="docs/screenshots/privacy.png" width="176" alt="Settings: App lock, Hide balances, Hide app contents and backups"><br><b>All in one place</b></td>
+  </tr>
+</table>
+<br clear="all">
 
 | Your data | What that means |
 |:--|:--|
