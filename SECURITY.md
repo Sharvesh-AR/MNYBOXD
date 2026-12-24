@@ -191,12 +191,29 @@ Versions up to 2.6 offered an optional volume-button shortcut as an accessibilit
 separate `MNYBOXD-volume-shortcut.apk` build. It was removed in 2.7, together with that build;
 installing 2.7 over it removes the service.
 
+### Messages the user shares
+
+Since 2.20 the user can share a bank's SMS, or text from its email, to MNYBOXD, and Quick Add opens
+filled in. It needs no permission: MNYBOXD gets the text of the one message shared, and only then.
+
+* Any app can send text this way, so it is treated as untrusted. Only plain text is taken, cut to a
+  fixed length, and nothing in it is opened, followed or run. It can only fill in a form: nothing is
+  saved until the user checks it and taps save, and App lock is asked first when it's on.
+* It is read on the phone, by fixed rules in `domain/message`. Nothing is sent anywhere.
+* The message is shown while Quick Add is open and is never written to the database, a backup or a
+  log. What's saved is what is on the form. A message with a one-time password, or about a payment that
+  failed, is recognised, and Quick Add says above the form that nothing has been paid.
+* To find the right account next time, the account's **last digits** (3 to 6 of them, as the bank prints
+  them) are kept with the account when the user saves. They can be seen, changed and removed on the
+  account's page. A whole card number typed there is cut to its last four before it's stored.
+
 ### Exported components
 
 | Component | Exported | Protection |
 |---|---|---|
 | `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account, subscription or loan id, which only opens that page; data is ignored. Nothing is ever saved without user confirmation. |
-| `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income; extras and data are ignored. |
+| `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income, and text shared through `ShareMessage` (next row); other extras and data are ignored. |
+| `ShareMessage` (2.20+), an alias of `QuickAddActivity` | Yes | Puts MNYBOXD in the share sheet for plain text (`ACTION_SEND`, `text/plain`), so the user can share a bank's message. See [Messages the user shares](#messages-the-user-shares). Switched off with *Settings → Features → Add from bank messages*, which disables the alias. |
 | `QuickAddTileService` | Yes | Requires `BIND_QUICK_SETTINGS_TILE` (system only). Uses an immutable `PendingIntent`. |
 | `QuickAddLauncherActivity` | Only through its alias, which is **disabled by default** | Optional "Add expense" app-list entry the user can switch on in Settings. No UI; ignores its intent and opens Quick Add. Own empty task affinity. |
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
@@ -211,7 +228,7 @@ installing 2.7 over it removes the service.
 | `DailyWorkReceiver` (2.15+) | No | The 7 AM morning run (repeating transactions, monthly recap) from MNYBOXD's own immutable PendingIntent, and the restart, app-update and time broadcasts after which the alarm is set again. |
 | `FileProvider` (`<package>.updates`) | No | Grants one-off access to three cache folders only: a downloaded update (`cache/updates`) for Android's installer, an empty file in `cache/camera` for the camera app to write a receipt photo into, and the recap picture the user chose to share (`cache/shared`). |
 
-The three activity aliases keep the entry-point names from before the app was renamed (listed in
+The other three activity aliases keep the entry-point names from before the app was renamed (listed in
 `StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
 the update. An alias adds no entry point of its own: it opens the activity it names.
 

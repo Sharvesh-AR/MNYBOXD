@@ -58,6 +58,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 
 * **Quick Add:** a sheet with a big keypad, your most used categories, and the account you used last already picked. Expense, income or transfer.
 * **Favourites:** save what you add often, like tea or a bus ticket, and add it with one tap in Quick Add or from a widget. Touch and hold to change it first.
+* **From a bank's message:** share the SMS to MNYBOXD, or select the text of the email and share that. The amount, account, date, place and kind of payment are filled in for you to check. Read only on your phone; the message isn't kept.
 * **Smart category:** type "Swiggy" and it picks the category you used last time. Worked out only on your phone, and you can always pick another.
 * **Note suggestions:** type "sw" and tap "Swiggy". Notes you've used before are offered as you type.
 * **Add again:** open anything you added before and add it again, dated today, with changes if you want.
@@ -75,10 +76,11 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Home:** your balance, today's spending, your budget, this week and your latest transactions. Pick any month to look back; the bell lists budgets close to their limit.
 * **Safe to spend:** how much you can spend each day for the rest of your budget, with every step of the sum shown.
 * **Budgets:** overall and per category, each per **day, week or month**. A notification at 80% and again when one is used up, a different amount for a special month, and months ahead planned early.
+* **Your month, your way:** paid on the 25th? *Settings → Month starts on* moves everything to it, from budgets and Home to Insights, widgets and alerts. Switch back whenever you like.
 * **Insights:** weekly and monthly recaps, how you compare with last time, spending by category and payment method, and daily, weekly and six-month charts. Tap a category to see the payments behind it, or choose any dates and see what they come to.
 * **Top places:** where your money really goes, like "Swiggy ₹3,240, 11 times", from the notes you type. By money or by how often, with every payment and how it changes month by month.
 * **Spending calendar:** each day coloured by what you spent, with dots for bills, renewals and repeating transactions coming up.
-* **Monthly recap:** a notification on the 1st with last month at a glance, and a picture to share, with or without the amounts.
+* **Monthly recap:** a notification when a new month starts, with last month at a glance, and a picture to share, with or without the amounts.
 * **Year recap:** your year as a short story in Insights, from the biggest month to no-spend days, with a picture to share, with or without the amounts.
 * **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, any dates, amount range or trip; swipe to delete, with Undo.
 
@@ -123,7 +125,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 |---|---|
 | **Stays on your phone** | Everything is in an encrypted database (SQLCipher, with its key protected by Android Keystore). |
 | **Works offline** | It goes online for one thing: its own updates on GitHub, when you open it (at most every 15 minutes) and every few hours in the background, so it can notify you of a new version. Nothing about you or your money is sent, and you can switch the check off. |
-| **Asks for nothing** | No sign-up, no bank login, no SMS access. It never wants PINs, OTPs or card numbers. |
+| **Asks for nothing** | No sign-up, no bank login, no SMS access: it sees a message only when you share that one. It never wants PINs, OTPs or card numbers. |
 | **Yours to take** | Password-protected backups you save wherever you like (receipt photos included), by hand or by themselves every day or week, and CSV export and import. |
 | **Locked if you want** | *App lock*: a PIN, with fingerprint or face if your phone has it, when you open MNYBOXD or come back to it. |
 | **Yours to hide or erase** | *Hide app contents* blocks screenshots and blurs recent apps. *Reset MNYBOXD* deletes everything after two confirmations. |
@@ -179,7 +181,7 @@ cd MNYBOXD
 Setup, architecture, signing and releases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); libraries and their licences in [DEPENDENCIES.md](DEPENDENCIES.md).
 Found a bug or have an idea? [Open an issue](https://github.com/Sharvesh-AR/MNYBOXD/issues). For a security problem, please follow [SECURITY.md](SECURITY.md) instead.
 
-**On the list:** adding a payment by sharing your bank's message, a month that starts on your salary day, and more languages.
+**On the list:** merging categories, changing many transactions at once, exporting any period, FDs and loans as accounts, and more languages.
 
 ## Licence
 
