@@ -83,6 +83,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 * **Monthly recap:** a notification when a new month starts, with last month at a glance, and a picture to share, with or without the amounts.
 * **Year recap:** your year as a short story in Insights, from the biggest month to no-spend days, with a picture to share, with or without the amounts.
 * **Activity:** search notes, categories, accounts and amounts; filter by type, category, account, any dates, amount range or trip; swipe to delete, with Undo.
+* **Many at once:** touch and hold a transaction, tap the others, then change their category, trip or account, or delete them, with Undo.
 
 ### Plan ahead
 
@@ -112,7 +113,7 @@ Add an expense in seconds, know what's safe to spend, and keep it all on your ph
 
 * **Five widgets:** Quick Add, Add income, Favourites, Monthly overview and Spending trend. They resize, follow your theme and stay up to date.
 * **Mono Dark and Mono Light**, or match your phone. The app icon follows dark mode too.
-* **Your own categories**, with the colour and icon you choose.
+* **Your own categories**, with the colour and icon you choose. Drag them into your own order, and merge two into one: its transactions, budget, subscriptions and favourites move along.
 * **Your own dock:** touch and hold a tab to move it.
 * **A pleasure to use:** your balance rolls to its new value like a mechanical counter, and screens grow out of what you tap.
 * **Easy to start:** a five-step tour the first time, and you can skip it.
@@ -181,7 +182,7 @@ cd MNYBOXD
 Setup, architecture, signing and releases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); libraries and their licences in [DEPENDENCIES.md](DEPENDENCIES.md).
 Found a bug or have an idea? [Open an issue](https://github.com/Sharvesh-AR/MNYBOXD/issues). For a security problem, please follow [SECURITY.md](SECURITY.md) instead.
 
-**On the list:** merging categories, changing many transactions at once, exporting any period, FDs and loans as accounts, and more languages.
+**On the list:** exporting any period, FDs and loans as accounts, and more languages.
 
 ## Licence
 

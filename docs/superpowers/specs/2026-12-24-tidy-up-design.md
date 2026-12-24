@@ -44,7 +44,7 @@ many at once, selecting in an account's own list (Activity can be filtered by ac
 
 ### Merging
 
-* In a category's editor, **Merge** opens a list of the other categories of the same kind that aren't
+* In a category's editor, **Merge into another category** opens a list of the other categories of the same kind that aren't
   archived. Choosing one shows what will happen, with counts: "42 payments, 1 subscription and the
   budget move from Snacks to Food. Snacks is then removed." Nothing changes until **Merge** is tapped there.
 * Afterwards the message "Snacks merged into Food" has **Undo**, which puts everything back as it was,
@@ -72,8 +72,9 @@ many at once, selecting in an account's own list (Activity can be filtered by ac
 
 * Touch and hold a transaction in Activity: it's selected, and a bar at the top shows how many are
   and what they add up to (money in less money out; transfers count as nothing). Tapping others adds or removes them.
-* The bar has **All** (everything the list shows now), **Category**, **Trip** (only if there are trips),
-  **Account**, **Delete** and close. Back closes it too. Swiping to delete is off meanwhile.
+* The bar has close, a bin to delete, **Select all** (everything the list shows now), **Change category**,
+  **Set trip** (only if there are trips) and **Move to account**. Back closes it too. Swiping to delete is
+  off meanwhile.
 * Only what's shown can be selected: changing a filter drops what it hides from the selection.
 * **Category** offers the kinds the selection needs. Transfers have none and stay as they are; an
   income category changes only income, an expense category only expenses and refunds.

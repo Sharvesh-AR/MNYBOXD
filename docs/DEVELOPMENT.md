@@ -82,6 +82,8 @@ on a real phone and install it from the browser or file manager (this is the pat
 checks), then check: first launch and onboarding; adding an expense, income, transfer and
 refund; the bill printing (also from a widget, and with it switched off) and balances on Accounts; voice entry (allow and deny the microphone);
 a real bank SMS shared to MNYBOXD from the messages app (also with App lock on, and with *Add from bank messages* off, when MNYBOXD isn't in the share sheet);
+dragging categories into another order (slowly, quickly, and past the bottom of the screen), then merging one into another and tapping Undo;
+holding a transaction in Activity, choosing a few more, and each of the changes in the bar, with Undo;
 *Month starts on* set to the 25th and back (Home, Budgets, Insights, Activity's *This month* and the Monthly overview widget agree);
 creating and restoring an encrypted backup; automatic backup (set it up, find the file in the folder, restore it with the
 password, then leave MNYBOXD closed overnight and check for the next one); a favourite from Quick Add and from its widget, with App lock off and on; the update pop-up
