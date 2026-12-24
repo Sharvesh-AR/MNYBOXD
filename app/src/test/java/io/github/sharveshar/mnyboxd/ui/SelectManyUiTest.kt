@@ -98,7 +98,12 @@ class SelectManyUiTest {
     private fun shows(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
     private fun await(text: String) = compose.waitUntil(5_000) { shows(text) }
     private fun row(note: String) = compose.onNode(hasContentDescription("$note,", substring = true) and hasClickAction())
-    private fun hold(note: String) { row(note).performTouchInput { longClick() }; compose.waitForIdle() }
+    /** The bar comes once the database has been asked what can be chosen; until then a tap still opens a row. */
+    private fun hold(note: String) {
+        row(note).performTouchInput { longClick() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Stop selecting")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
     private fun pick(chip: String, option: String) {
         compose.onNode(hasText(chip) and hasClickAction() and hasAnyAncestor(isDialog()).not()).performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(option) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }

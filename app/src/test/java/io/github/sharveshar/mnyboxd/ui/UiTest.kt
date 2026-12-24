@@ -161,6 +161,8 @@ class UiTest {
                 MnyboxdTheme { MnyboxdApp(container, emptyFlow()) }
             }
         }
+        // Saved settings are read on another thread, and the splash screen stays until they have been.
+        compose.waitUntil(5_000) { compose.onAllNodes(dockTab("Home")).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
     }
 
