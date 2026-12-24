@@ -88,6 +88,11 @@ data class TransactionDraft(
     val refundOfId: Long? = null,
     val description: String = "",
     val occurredAt: Long,
+    /** The trip it belongs to, if any (since 2.15). */
+    val tripId: Long? = null,
+    /** Paid in another currency: its ISO code and the amount in hundredths of it (since 2.15). */
+    val foreignCurrency: String? = null,
+    val foreignAmount: Long? = null,
 )
 
 /** A draft after debit-card resolution: [accountId] is always a balance-holding account. */
@@ -139,6 +144,8 @@ enum class ValidationError(val message: String) {
     DESCRIPTION_TOO_LONG("Description is too long"),
     HAS_REFUNDS("This expense has refunds: it must stay an expense of at least the refunded amount"),
     NOT_FOUND("This transaction no longer exists"),
+    SPLIT_INVALID("Check the split: each friend needs a name and an amount, and your share must be more than ₹0"),
+    SPLIT_FAILED("The split couldn't be saved. Is the Lent & borrowed account archived?"),
 }
 
 sealed interface RuleResult {

@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import java.time.LocalDate
 import java.time.ZoneId
@@ -64,8 +65,9 @@ object SafeToSpendMath {
         records: Iterable<SpendRecord>,
         today: LocalDate,
         zone: ZoneId,
+        start: MonthStart,
     ): SafeToSpend {
-        val window = BudgetWindows.of(period, today)
+        val window = BudgetWindows.of(period, today, start)
         val range = window.range(zone)
         val spent = Insights.netSpend(records.filter { it.occurredAt in range && (categoryId == null || it.categoryId == categoryId) })
         return SafeToSpend(categoryId, period, custom, limitPaise, maxOf(0L, spent), window, today)

@@ -6,11 +6,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!--
-      MNYBOXD's own updates, and nothing else: once a day while the app is open (Settings → Tell me
-      about updates) and when the user taps Check for updates, it asks GitHub for its latest release.
-      Only when the user says so does it download MNYBOXD.apk and hand the file to Android's installer
-      (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is sent and nothing
-      runs in the background. See AppUpdater and SECURITY.md.
+      MNYBOXD's own updates, and nothing else: when Home opens (at most every 15 minutes), every few
+      hours in the background for the "Update MNYBOXD" notification (Settings → Tell me about
+      updates switches both off), and when the user taps Check for updates, it asks GitHub for its
+      latest release. Only when the user says so does it download MNYBOXD.apk and hand the file to
+      Android's installer (which needs REQUEST_INSTALL_PACKAGES; the user allows it once). No data is
+      sent. See AppUpdater, UpdateNotifier and SECURITY.md.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -22,6 +23,12 @@
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!--
+      App lock (Settings → App lock): fingerprint or face as well as the PIN, if the user wants.
+      A normal permission, granted at install; nothing biometric ever reaches MNYBOXD.
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Microphone is optional: the app is fully usable without it. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -65,7 +72,8 @@
           Quick Add as a pop-up over the current app, for the Quick Settings tile, widgets, launcher
           shortcuts and the "Add expense" icon. Own task, not in recents, transparent; finishes when Quick Add
           closes. Exported so launchers can start it from app shortcuts; it honours only its three
-          fixed actions (add, speak, add income) and ignores extras and data, like MainActivity.
+          fixed actions (add, speak, add income), and text shared to it (see ShareMessage below), which
+          only ever fills in the form. Other extras and data are ignored.
         -->
         <activity
             android:name=".QuickAddActivity"
@@ -94,6 +102,23 @@
             android:name="io.github.sharveshar.spendly.QuickAddActivity"
             android:targetActivity=".QuickAddActivity"
             android:exported="true" />
+
+        <!--
+          MNYBOXD in the share sheet, for a bank's message. Text only: no files, pictures or links to
+          open. Switched off with Settings → Features → Add from bank messages (SharedMessage.kt).
+          Never rename it: Android stores that choice under this name.
+        -->
+        <activity-alias
+            android:name=".ShareMessage"
+            android:targetActivity=".QuickAddActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Only the system (holding BIND_QUICK_SETTINGS_TILE) can bind to this service. -->
         <service
@@ -148,7 +173,7 @@
         -->
 
         <!--
-          Home-screen widgets: Quick Add, Add income, Monthly overview and Spending trend. Providers
+          Home-screen widgets: Quick Add, Add income, Monthly overview, Spending trend and Favourites. Providers
           must be exported to receive APPWIDGET_UPDATE, which only the system can send. They show data
           from the encrypted database; nothing is stored for them. Never rename these classes:
           Android drops placed widgets whose provider name changes.
@@ -197,6 +222,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_trend_info" />
         </receiver>
+        <receiver
+            android:name=".widget.FavouritesWidget"
+            android:exported="true"
+            android:label="@string/widget_favourites_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_favourites_info" />
+        </receiver>
 
         <!--
           Lets Android's installer read a downloaded update (cache/updates only), one file at a time
@@ -240,9 +276,36 @@
         </receiver>
 
         <!--
+          Lent & borrowed reminders (2.19+): the same pattern, one inexact alarm set again after the
+          system broadcasts below. Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".reminders.LoanReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
+        <!--
           Credit card bill reminders and "Mark as paid" from a reminder: the same pattern again, one
           inexact alarm set after the system broadcasts below. Uses the permissions above; nothing new.
         -->
+        <!--
+          Morning jobs (2.15+): add the repeating transactions that are due and send the monthly
+          recap, from one inexact, non-waking daily alarm, set again after the broadcasts below.
+          Uses the permissions above; nothing new.
+        -->
+        <receiver android:name=".reminders.DailyWorkReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".reminders.CardReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -263,6 +326,18 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!--
+          The automatic backup (2.16+), started as a job by the morning alarm when the user has
+          switched it on. Only Android can bind to it; needs no permission of MNYBOXD's.
+        -->
+        <service
+            android:name=".reminders.AutoBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- One tap on the Favourites widget. Only MNYBOXD's own widget sends it. -->
+        <receiver android:name=".widget.FavouriteAddReceiver" android:exported="false" />
 
         <!-- Midnight refresh for widgets (inexact alarm, no permission). Only MNYBOXD sends it. -->
         <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false" />

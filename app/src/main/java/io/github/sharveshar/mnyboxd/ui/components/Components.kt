@@ -3,6 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.components
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -245,17 +248,18 @@ fun MoneyText(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurface,
     countUpOnFirstShow: Boolean = false,
+    isBalance: Boolean = false,
 ) {
-    AnimatedMoney(paise, style, modifier, color, countUpOnFirstShow = countUpOnFirstShow)
+    AnimatedMoney(paise, style, modifier, color, countUpOnFirstShow = countUpOnFirstShow, isBalance = isBalance)
 }
 
 /** Label above an amount that counts to its new value when the data changes. */
 @Composable
-fun LabeledAmount(label: String, paise: Long, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+fun LabeledAmount(label: String, paise: Long, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface, isBalance: Boolean = false) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Mnyboxd.colors.muted)
         Spacer(Modifier.height(Space.xxs))
-        AnimatedMoney(paise, AmountStyle.summary, color = valueColor)
+        AnimatedMoney(paise, AmountStyle.summary, color = valueColor, isBalance = isBalance)
     }
 }
 
@@ -326,13 +330,17 @@ fun BudgetStrip(track: List<BudgetLevel?>, modifier: Modifier = Modifier, height
     }
 }
 
+/** [detail]: the month's days, when they aren't the calendar's ("25 Nov – 24 Dec"). */
 @Composable
-fun MonthSwitcher(label: String, onPrevious: () -> Unit, onNext: () -> Unit, canGoNext: Boolean, modifier: Modifier = Modifier) {
+fun MonthSwitcher(label: String, onPrevious: () -> Unit, onNext: () -> Unit, canGoNext: Boolean, modifier: Modifier = Modifier, detail: String? = null) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrevious) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous month")
         }
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = Space.xs))
+        Column(Modifier.padding(horizontal = Space.xs).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Mnyboxd.colors.muted, maxLines = 1)
+        }
         IconButton(onClick = onNext, enabled = canGoNext) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
         }
@@ -343,7 +351,17 @@ private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
 /** One transaction in a list. Amount sign and colour carry meaning; nothing else is coloured. */
 @Composable
-fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modifier = Modifier, showTime: Boolean = true) {
+fun TransactionListItem(
+    row: TransactionRow,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showTime: Boolean = true,
+    date: String? = null,
+    /** While rows are being chosen: whether this one is. Null otherwise. */
+    selected: Boolean? = null,
+    /** Touch and hold, to start choosing rows. */
+    onLongClick: (() -> Unit)? = null,
+) {
     val palette = Mnyboxd.colors.categoryPalette
     val (icon, tint) = when (row.type) {
         TransactionType.TRANSFER -> CategoryIcons.transfer to MaterialTheme.colorScheme.secondary
@@ -356,6 +374,8 @@ fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modi
         }
     }
     val subtitle = buildList {
+        // First, so a narrow screen never cuts it off.
+        date?.let { add(it) }
         when (row.type) {
             TransactionType.TRANSFER -> add("${row.accountName} → ${row.toAccountName.orEmpty()}")
             else -> {
@@ -375,15 +395,22 @@ fun TransactionListItem(row: TransactionRow, onClick: () -> Unit, modifier: Modi
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = "Open transaction", onClick = onClick)
+            .then(if (selected == true) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)) else Modifier)
+            .combinedClickable(
+                onClickLabel = when (selected) { null -> "Open transaction"; true -> "Unselect"; false -> "Select" },
+                onLongClickLabel = if (onLongClick != null && selected == null) "Select" else null,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .heightIn(min = 64.dp)
             .padding(horizontal = Space.gutter, vertical = Space.sm)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title, ${row.type.label}, ${spokenAmount(row.amountPaise)}, $subtitle"
+                if (selected != null) this.selected = selected
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon, tint)
+        IconBadge(if (selected == true) Icons.Rounded.Check else icon, if (selected == true) MaterialTheme.colorScheme.primary else tint)
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

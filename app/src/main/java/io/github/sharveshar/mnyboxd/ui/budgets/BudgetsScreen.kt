@@ -52,6 +52,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.core.money.AmountInput
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.repo.MonthBudget
 import io.github.sharveshar.mnyboxd.data.repo.WriteResult
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
@@ -61,12 +63,12 @@ import io.github.sharveshar.mnyboxd.domain.insights.BudgetView
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetWindows
 import io.github.sharveshar.mnyboxd.domain.insights.DailySpend
 import io.github.sharveshar.mnyboxd.domain.insights.Insights
-import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
+import io.github.sharveshar.mnyboxd.domain.insights.range
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
 import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
 import io.github.sharveshar.mnyboxd.ui.common.Formats
-import io.github.sharveshar.mnyboxd.ui.common.Today
+import io.github.sharveshar.mnyboxd.ui.common.MonthChoice
 import io.github.sharveshar.mnyboxd.ui.components.AmountField
 import io.github.sharveshar.mnyboxd.ui.goals.GoalsEntryRow
 import io.github.sharveshar.mnyboxd.ui.loans.LoansEntryRow
@@ -125,6 +127,8 @@ data class BudgetsUiState(
     val loading: Boolean = true,
     val month: YearMonth = YearMonth.now(),
     val today: LocalDate = LocalDate.now(),
+    /** The day months start on. */
+    val start: MonthStart = MonthStart.FIRST,
     val isCurrentMonth: Boolean = true,
     /** The overall budget as it stands in the month shown: its day, week or month. */
     val overall: BudgetView? = null,
@@ -151,18 +155,19 @@ private fun BudgetView.attention(): Int = when (this) {
 @OptIn(ExperimentalCoroutinesApi::class)
 class BudgetsViewModel(
     private val repos: Repositories,
-    private val handle: SavedStateHandle,
+    handle: SavedStateHandle,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ViewModel() {
-    private val monthFlow = handle.getStateFlow(KEY_MONTH, YearMonth.now().toString())
+    private val choice = MonthChoice(handle, repos.monthStart)
     val message = MutableStateFlow<String?>(null)
 
-    val state: StateFlow<BudgetsUiState> = combine(monthFlow, Today.date) { m, t -> YearMonth.parse(m) to t }
-        .flatMapLatest { (month, today) ->
-            val current = YearMonth.from(today)
+    val state: StateFlow<BudgetsUiState> = choice.shown
+        .flatMapLatest { shown ->
+            val (month, today, start) = shown
+            val current = shown.current
             // Weekly budgets reach into the weeks either side of the month.
-            val around = BudgetWindows.around(month)
-            val monthRange = TimeRange.month(month, zone())
+            val around = BudgetWindows.around(month, start)
+            val monthRange = start.range(month, zone())
             combine(
                 repos.transactions.observeSpendRecords(around.range(zone())),
                 repos.budgets.observeBook(),
@@ -175,7 +180,7 @@ class BudgetsViewModel(
                 val catById = cats.associateBy { it.id }
                 fun viewOf(b: MonthBudget): BudgetView {
                     val scoped = if (b.categoryId == null) records else records.filter { it.categoryId == b.categoryId }
-                    return BudgetMath.view(b.period, b.amountPaise, month, today, DailySpend.of(scoped, around, zone()))
+                    return BudgetMath.view(b.period, b.amountPaise, month, today, DailySpend.of(scoped, around, zone()), start)
                 }
                 val overall = budgets.firstOrNull { it.categoryId == null }
                 val catBudgets = budgets.filter { it.categoryId != null }.mapNotNull { b ->
@@ -187,6 +192,7 @@ class BudgetsViewModel(
                     loading = false,
                     month = month,
                     today = today,
+                    start = start,
                     isCurrentMonth = month == current,
                     overall = overall?.let(::viewOf),
                     overallCustom = overall?.custom == true,
@@ -201,10 +207,10 @@ class BudgetsViewModel(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
 
-    fun previousMonth() { handle[KEY_MONTH] = YearMonth.parse(monthFlow.value).minusMonths(1).toString() }
-    fun nextMonth() { handle[KEY_MONTH] = YearMonth.parse(monthFlow.value).plusMonths(1).toString() }
+    fun previousMonth() = choice.step(-1)
+    fun nextMonth() = choice.step(1)
 
-    private val month: YearMonth get() = YearMonth.parse(monthFlow.value)
+    private val month: YearMonth get() = choice.month
 
     /**
      * Saves a limit that starts over every [period]. A monthly one can be [onlyThisMonth]: just the
@@ -225,7 +231,6 @@ class BudgetsViewModel(
     fun removeUsual(categoryId: Long?) { viewModelScope.launch { repos.budgets.removeUsual(categoryId) } }
 
     private companion object {
-        const val KEY_MONTH = "month"
         const val MONTHS_AHEAD = 12L
     }
 }
@@ -261,6 +266,8 @@ fun BudgetsScreen(
     onLoans: (() -> Unit)? = null,
     cards: io.github.sharveshar.mnyboxd.ui.cards.CardsUiState? = null,
     onCards: (() -> Unit)? = null,
+    /** More rows after the cards (repeating, trips), each given its padding. */
+    extraRows: List<Pair<String, @Composable (Modifier) -> Unit>> = emptyList(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var target by remember { mutableStateOf<EditTarget?>(null) }
@@ -272,9 +279,14 @@ fun BudgetsScreen(
     val stagger = rememberStagger()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "title") {
-            Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg), verticalAlignment = Alignment.CenterVertically) {
-                Text("Budgets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
-                MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = state.canGoNext)
+            // With large text on a narrow phone the switcher takes a line of its own, as in Insights.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.lg),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Budgets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = state.canGoNext, detail = Formats.monthDates(state.month, state.start))
             }
         }
         item(key = "overall") {
@@ -346,6 +358,7 @@ fun BudgetsScreen(
                 io.github.sharveshar.mnyboxd.ui.cards.CardsEntryRow(cards, onCards, Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md))
             }
         }
+        extraRows.forEach { (key, row) -> item(key = key) { row(Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.md)) } }
         if (state.unbudgeted.isNotEmpty()) {
             item(key = "unb-h") { SectionHeader("Other spending this month", Modifier.padding(horizontal = Space.gutter, vertical = Space.xs)) }
             items(state.unbudgeted, key = { "u" + it.first.id }) { (c, amt) ->
@@ -362,6 +375,7 @@ fun BudgetsScreen(
             visible = shown,
             target = t,
             month = state.month,
+            start = state.start,
             categories = state.availableCategories,
             categoryName = state.categoryBudgets.firstOrNull { it.category.id == t.categoryId }?.category?.name,
             onSave = { cat, text, period, only -> viewModel.save(cat, text, period, only) },
@@ -408,7 +422,7 @@ private fun OverallCard(state: BudgetsUiState, modifier: Modifier, onClick: () -
                 }
                 // A monthly budget, this month: what's left, spread over the days to go.
                 if (o.period == BudgetPeriod.MONTHLY && state.isCurrentMonth && !over) {
-                    val daysLeft = state.month.lengthOfMonth() - state.today.dayOfMonth + 1
+                    val daysLeft = DateSpan(state.today, state.start.last(state.month)).days
                     if (daysLeft > 1) {
                         Spacer(Modifier.height(Space.xs))
                         Text(
@@ -444,7 +458,7 @@ private fun OverallCard(state: BudgetsUiState, modifier: Modifier, onClick: () -
             }
             is BudgetView.Upcoming -> {
                 MoneyText(o.limitPaise, MaterialTheme.typography.displaySmall)
-                Text("a ${o.period.unit}. ${BudgetWords.rhythm(o.period)}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text("a ${o.period.unit}. ${BudgetWords.rhythm(o.period, state.start)}", style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
         }
     }
@@ -554,6 +568,7 @@ private fun BudgetEditor(
     visible: Boolean,
     target: EditTarget,
     month: YearMonth,
+    start: MonthStart,
     categories: List<CategoryUi>,
     categoryName: String?,
     onSave: suspend (Long?, String, BudgetPeriod, Boolean) -> String?,
@@ -634,8 +649,8 @@ private fun BudgetEditor(
                 // A quick check that the amount is the one meant: ₹500 a day is ₹15,000 a month.
                 val paise = Money.parseRupees(text)?.takeIf(Money::isValidAmount)
                 Text(
-                    BudgetWords.rhythm(period) +
-                        (paise?.let { " About ${Money.format(BudgetMath.monthEquivalent(period, it, month))} in $monthName." } ?: ""),
+                    BudgetWords.rhythm(period, start) +
+                        (paise?.let { " About ${Money.format(BudgetMath.monthEquivalent(period, it, month, start))} in $monthName." } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = Mnyboxd.colors.muted,
                 )

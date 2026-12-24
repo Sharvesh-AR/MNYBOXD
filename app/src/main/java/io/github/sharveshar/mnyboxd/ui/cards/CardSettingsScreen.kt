@@ -169,7 +169,7 @@ fun CardSettingsScreen(viewModel: CardSettingsViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Heading(title: String) {
+internal fun Heading(title: String) {
     Text(
         title,
         style = MaterialTheme.typography.labelLarge,
@@ -179,6 +179,6 @@ private fun Heading(title: String) {
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.sm))
 }

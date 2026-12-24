@@ -61,7 +61,7 @@ enum class PaymentProvider(val label: String) {
 enum class CategoryKind { EXPENSE, INCOME }
 
 /**
- * How often a budget starts over: every day at midnight, every Monday, or on the 1st of the month.
+ * How often a budget starts over: every day at midnight, every Monday, or with the month (the 1st, or the day chosen in Settings).
  * Stored by [name] in the database and in backups; never rename constants.
  */
 enum class BudgetPeriod(val label: String, val unit: String) {
@@ -115,4 +115,17 @@ enum class SubscriptionStatus(val label: String) {
 enum class LoanKind(val label: String) {
     LENT("Lent"),
     BORROWED("Borrowed"),
+}
+
+/** How often a repeating transaction comes round (since 2.15). Stored by name. */
+enum class RepeatEvery(val label: String, val unit: String) {
+    DAILY("Daily", "day"),
+    WEEKLY("Weekly", "week"),
+    MONTHLY("Monthly", "month"),
+    YEARLY("Yearly", "year"),
+}
+
+enum class RecurringStatus(val label: String) {
+    ACTIVE("Active"),
+    PAUSED("Paused"),
 }

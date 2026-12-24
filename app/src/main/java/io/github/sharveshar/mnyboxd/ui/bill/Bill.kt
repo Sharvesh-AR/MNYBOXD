@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.bill
 
+import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import androidx.compose.runtime.Immutable
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.TransactionRow
@@ -30,8 +31,20 @@ data class Bill(
     val lines: List<BillLine>,
     val totalLabel: String,
     val total: String,
+    /**
+     * The account's balance just after this was saved, only on a bill that's printing and only if
+     * the user wants it. A bill opened later leaves it out: today's balance isn't what it was then.
+     */
+    val balance: BillLine? = null,
 ) {
     companion object {
+        /** "Balance now ₹12,400.00", or what's owed on a credit card. [paise] is signed, as accounts store it. */
+        fun balanceLine(type: AccountType, paise: Long): BillLine = when {
+            type != AccountType.CREDIT_CARD -> BillLine("Balance now", Money.format(paise, alwaysShowPaise = true))
+            paise > 0 -> BillLine("Card credit", Money.format(paise, alwaysShowPaise = true))
+            else -> BillLine("Owed on card", Money.format(-paise, alwaysShowPaise = true))
+        }
+
         fun from(row: TransactionRow, zone: ZoneId = ZoneId.systemDefault()): Bill {
             val at = Instant.ofEpochMilli(row.occurredAt).atZone(zone)
             val account = row.instrumentName ?: row.accountName

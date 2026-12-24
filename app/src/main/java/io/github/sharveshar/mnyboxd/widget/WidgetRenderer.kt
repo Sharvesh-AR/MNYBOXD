@@ -32,7 +32,7 @@ import kotlin.math.max
  * and 7 belonged to the Account balance, Quick stats and Expense + Income widgets (removed in
  * 2.8); don't reuse them.
  */
-enum class WidgetKind(val id: Int) { QUICK_ADD(1), MONTHLY(2), TREND(4), ADD_INCOME(6) }
+enum class WidgetKind(val id: Int) { QUICK_ADD(1), MONTHLY(2), TREND(4), ADD_INCOME(6), FAVOURITES(8) }
 
 /**
  * Builds the RemoteViews for each widget, its sizes and the active theme.
@@ -54,6 +54,7 @@ object WidgetRenderer {
         val p = WidgetPrefs.palette(context)
         if (content is Content.Message) return message(context, kind, widgetId, content.text, p)
         val data = (content as Content.Ready).data
+        if (kind == WidgetKind.FAVOURITES && data.favourites.isEmpty()) return message(context, kind, widgetId, NO_FAVOURITES, p)
         val sizes = sizesFor(kind)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RemoteViews(sizes.associate { s -> SizeF(s.minWidth, s.minHeight) to layout(context, kind, widgetId, s, data, p) })
@@ -66,6 +67,7 @@ object WidgetRenderer {
     fun forSize(context: Context, kind: WidgetKind, widgetId: Int, content: Content, widthDp: Int, heightDp: Int): RemoteViews {
         val p = WidgetPrefs.palette(context)
         if (content is Content.Message) return message(context, kind, widgetId, content.text, p)
+        if (kind == WidgetKind.FAVOURITES && (content as Content.Ready).data.favourites.isEmpty()) return message(context, kind, widgetId, NO_FAVOURITES, p)
         val sizes = sizesFor(kind)
         // The biggest layout that fits the reported size.
         val fit = sizes.filter { widthDp >= it.minWidth && heightDp >= it.minHeight }.maxByOrNull { it.minWidth * it.minHeight } ?: sizes.first()
@@ -95,6 +97,11 @@ object WidgetRenderer {
             Breakpoint(200f, 40f, R.layout.widget_add_income),
             Breakpoint(200f, 110f, R.layout.widget_add_income_large),
         )
+        WidgetKind.FAVOURITES -> listOf(
+            Breakpoint(100f, 40f, R.layout.widget_favourites_small),
+            Breakpoint(200f, 40f, R.layout.widget_favourites),
+            Breakpoint(200f, 110f, R.layout.widget_favourites_large),
+        )
     }
 
     @androidx.annotation.VisibleForTesting
@@ -106,6 +113,7 @@ object WidgetRenderer {
             WidgetKind.MONTHLY -> monthly(context, v, widgetId, bp, d, p)
             WidgetKind.TREND -> trend(context, v, widgetId, bp, d, p)
             WidgetKind.ADD_INCOME -> addIncome(context, v, widgetId, bp, d, p)
+            WidgetKind.FAVOURITES -> favourites(context, v, widgetId, bp, d, p)
         }
         return v
     }
@@ -154,6 +162,37 @@ object WidgetRenderer {
         }
     }
 
+    /** One button per favourite: 1, 2 or 4 of them by size. The first is the accented one. */
+    private fun favourites(context: Context, v: RemoteViews, widgetId: Int, bp: Breakpoint, d: WidgetSnapshot, p: MnyboxdPalette) {
+        val room = when (bp.layout) {
+            R.layout.widget_favourites_small -> 1
+            R.layout.widget_favourites -> 2
+            else -> WidgetFavourite.MAX
+        }
+        v.setOnClickPendingIntent(android.R.id.background, openApp(context, widgetId, WidgetKind.FAVOURITES, MainActivity.ACTION_OPEN_HOME))
+        for (i in 0 until room) {
+            val ids = FAVOURITE_VIEWS[i]
+            val f = d.favourites.getOrNull(i)
+            v.setViewVisibility(ids.button, if (f == null) android.view.View.INVISIBLE else android.view.View.VISIBLE)
+            if (f == null) continue
+            v.tint(ids.bg, if (i == 0) p.accent else p.surfaceElevated)
+            v.text(ids.name, f.name, if (i == 0) p.onAccent else p.text)
+            v.text(ids.amount, (if (f.income) "+" else "") + Money.format(f.amountPaise), if (i == 0) p.onAccent else p.textMuted)
+            v.setContentDescription(ids.button, "Add ${f.name}, ${Money.format(f.amountPaise)}")
+            v.setOnClickPendingIntent(ids.button, if (d.locked) quickAddIntent(context, widgetId, voice = false) else FavouriteAddReceiver.intent(context, f.id, requestCode(widgetId, 40 + i)))
+        }
+    }
+
+    private class FavouriteViews(@IdRes val button: Int, @IdRes val bg: Int, @IdRes val name: Int, @IdRes val amount: Int)
+
+    private val FAVOURITE_VIEWS = listOf(
+        FavouriteViews(R.id.fav1, R.id.fav1_bg, R.id.fav1_name, R.id.fav1_amount),
+        FavouriteViews(R.id.fav2, R.id.fav2_bg, R.id.fav2_name, R.id.fav2_amount),
+        FavouriteViews(R.id.fav3, R.id.fav3_bg, R.id.fav3_name, R.id.fav3_amount),
+        FavouriteViews(R.id.fav4, R.id.fav4_bg, R.id.fav4_name, R.id.fav4_amount),
+    )
+    private const val NO_FAVOURITES = "Save something as a favourite in Quick Add, and it's one tap from here"
+
     private fun logoTile(context: Context, v: RemoteViews, widgetId: Int, kind: WidgetKind, p: MnyboxdPalette) {
         v.tint(R.id.logo_bg, p.surfaceElevated)
         v.tint(R.id.logo, p.accent)
@@ -163,7 +202,7 @@ object WidgetRenderer {
 
     private fun monthly(context: Context, v: RemoteViews, widgetId: Int, bp: Breakpoint, d: WidgetSnapshot, p: MnyboxdPalette) {
         v.setOnClickPendingIntent(android.R.id.background, openApp(context, widgetId, WidgetKind.MONTHLY, MainActivity.ACTION_OPEN_BUDGETS))
-        v.text(R.id.label, "Spent in ${d.monthLabel}", p.textMuted)
+        v.text(R.id.label, d.spentLabel, p.textMuted)
         v.text(R.id.amount, Money.format(d.spentMonthPaise), p.text)
         val fraction = d.budgetFraction
         val barColor = when {
@@ -234,7 +273,7 @@ object WidgetRenderer {
 
     /**
      * Unique, stable request codes so each widget's buttons keep their own PendingIntent.
-     * Slots: 1 add, 2 voice, 3 + kind id (4..9) open app, 30 add income.
+     * Slots: 1 add, 2 voice, 3 + kind id (4..11) open app, 30 add income, 40..43 favourites.
      */
     private fun requestCode(widgetId: Int, slot: Int) = widgetId * 64 + slot
 

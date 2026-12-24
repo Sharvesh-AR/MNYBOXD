@@ -18,6 +18,7 @@ import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.LoanKind
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -31,6 +32,8 @@ data class LoanInput(
     val description: String = "",
     /** The account the money left (lent) or arrived in (borrowed); null changes no balance. */
     val accountId: Long? = null,
+    /** A share of a split expense: that expense's client_ref. */
+    val splitOf: String? = null,
 )
 
 /**
@@ -67,7 +70,12 @@ class LoanRepository(
 
     fun observeAll(): Flow<List<LoanRow>> = dao.observeAll()
 
+    suspend fun getAll(): List<LoanRow> = dao.observeAll().first()
+
     fun observe(id: Long): Flow<LoanRow?> = dao.observe(id)
+
+    /** Shares of the split expense whose client_ref is [ref]. */
+    fun observeSplit(ref: String): Flow<List<LoanRow>> = dao.observeSplit(ref)
 
     fun observeRepayments(loanId: Long): Flow<List<LoanRepaymentRow>> = dao.observeRepayments(loanId)
 
@@ -88,6 +96,7 @@ class LoanRepository(
                 accountId = input.accountId,
                 createdAt = now,
                 updatedAt = now,
+                splitOf = input.splitOf,
             ),
         )
         syncLoanTransfer(dao.getRow(id)!!.loan)
@@ -214,6 +223,12 @@ class LoanRepository(
     private suspend fun removeTransfer(ref: String) {
         db.transactionDao().findIdByClientRef(ref)?.let { transactions.delete(it) }
     }
+
+    /** The "Lent & borrowed" account, made now if it isn't there yet (a split a friend paid for is spent from it). */
+    suspend fun ensureLedgerAccount(): WriteResult = write { ledgerAccount() }
+
+    /** People in loans so far, most recent first: the names a split offers. */
+    suspend fun people(): List<String> = dao.observeAll().first().sortedByDescending { it.loan.createdAt }.map { it.loan.person }.distinctBy { it.lowercase() }
 
     /** The account that holds loan money, made the first time a loan is booked to an account. */
     private suspend fun ledgerAccount(): Long {

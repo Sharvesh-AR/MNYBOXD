@@ -158,5 +158,63 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `migration to 8 adds repeating transactions, trips, receipts and splits and keeps every record`() {
+        helper.createDatabase(TEST_DB, 7).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO transactions (id, type, amount_paise, account_id, description, occurred_at, created_at, updated_at, client_ref) VALUES (1, 'EXPENSE', 50000, 1, 'Dinner', 0, 0, 0, 'r1')")
+            execSQL("INSERT INTO loans (id, kind, person, amount_paise, date, due_date, description, account_id, created_at, updated_at) VALUES (1, 'LENT', 'Asha', 20000, '2026-11-01', NULL, '', NULL, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 8, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT amount_paise, trip_id, foreign_currency, foreign_amount FROM transactions WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(50000, it.getInt(0))
+            assertEquals(true, it.isNull(1) && it.isNull(2) && it.isNull(3))
+        }
+        db.query("SELECT amount_paise, split_of FROM loans WHERE id = 1").use { it.moveToFirst(); assertEquals(20000, it.getInt(0)); assertEquals(true, it.isNull(1)) }
+        db.execSQL("INSERT INTO trips (id, name, currency, start_date, end_date, budget_paise, is_archived, created_at, updated_at) VALUES (1, 'Goa', NULL, '2026-12-20', NULL, NULL, 0, 0, 0)")
+        db.execSQL("UPDATE transactions SET trip_id = 1, foreign_currency = 'USD', foreign_amount = 600 WHERE id = 1")
+        db.execSQL("INSERT INTO attachments (transaction_id, file_name, size_bytes, created_at) VALUES (1, 'a.jpg', 100, 0)")
+        db.execSQL(
+            "INSERT INTO recurring (type, amount_paise, account_id, description, every, repeat_interval, anchor_day, next_date, auto_add, status, created_at, updated_at) " +
+                "VALUES ('INCOME', 5000000, 1, 'Salary', 'MONTHLY', 1, 1, '2027-01-01', 1, 'ACTIVE', 0, 0)",
+        )
+        db.query("SELECT COUNT(*) FROM recurring").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.close()
+    }
+
+    @Test fun `migration to 9 adds favourites and keeps every record`() {
+        helper.createDatabase(TEST_DB, 8).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Cash', '', 'CASH', 100000, 0, 0, 0, 0)")
+            execSQL("INSERT INTO transactions (id, type, amount_paise, account_id, description, occurred_at, created_at, updated_at, client_ref) VALUES (1, 'EXPENSE', 1500, 1, 'Tea', 0, 0, 0, 'r1')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 9, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT COUNT(*), SUM(amount_paise) FROM transactions").use { it.moveToFirst(); assertEquals(1, it.getInt(0)); assertEquals(1500, it.getInt(1)) }
+        db.execSQL("INSERT INTO favourites (name, type, amount_paise, account_id, category_id, channel, provider, sort_order, created_at, updated_at) VALUES ('Tea', 'EXPENSE', 1500, 1, 1, NULL, NULL, 0, 0, 0)")
+        db.query("SELECT COUNT(*) FROM favourites").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.close()
+    }
+
+    @Test fun `migration to 10 adds the last digits and keeps every account as it was`() {
+        helper.createDatabase(TEST_DB, 9).apply {
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, color_index, is_archived, sort_order, created_at) VALUES (1, 'Salary', 'HDFC Bank', 'SAVINGS', 100000, 3, 0, 0, 7)")
+            execSQL("INSERT INTO accounts (id, name, institution, type, opening_balance_paise, credit_limit_paise, color_index, is_archived, sort_order, created_at, statement_day, due_day) VALUES (2, 'Coral', 'ICICI', 'CREDIT_CARD', -5000, 900000, 0, 1, 1, 8, 20, 8)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 10, true, *MnyboxdDatabase.MIGRATIONS)
+        db.query("SELECT name, opening_balance_paise, color_index, created_at, last_digits FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals("Salary", it.getString(0))
+            assertEquals(100000, it.getInt(1))
+            assertEquals(3, it.getInt(2))
+            assertEquals(7, it.getInt(3))
+            assertEquals(true, it.isNull(4))
+        }
+        db.query("SELECT credit_limit_paise, statement_day, is_archived FROM accounts WHERE id = 2").use { it.moveToFirst(); assertEquals(900000, it.getInt(0)); assertEquals(20, it.getInt(1)); assertEquals(1, it.getInt(2)) }
+        db.execSQL("UPDATE accounts SET last_digits = '1234 5678' WHERE id = 1")
+        db.close()
+    }
+
     private companion object { const val TEST_DB = "migration-test" }
 }

@@ -3,6 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -17,10 +20,12 @@ import io.github.sharveshar.mnyboxd.data.backup.BackupValidator
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.prefs.UserPreferences
 import io.github.sharveshar.mnyboxd.domain.insights.Insights
-import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
+import io.github.sharveshar.mnyboxd.domain.insights.range
+import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.theme.ThemeChoice
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStreamWriter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 sealed interface BackupFlow {
     data object Idle : BackupFlow
@@ -60,12 +66,20 @@ class SettingsViewModel(
     fun setTheme(choice: ThemeChoice) = viewModelScope.launch { prefs.setTheme(choice) }
 
     /** This month's real spending, shown in the theme previews (null until loaded). */
-    val monthSpend: StateFlow<Long?> = repos.transactions
-        .observeSpendRecords(TimeRange.month(YearMonth.now(), ZoneId.systemDefault()))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val monthSpend: StateFlow<Long?> = combine(Today.date, repos.monthStart) { today, start -> start.range(start.monthOf(today), ZoneId.systemDefault()) }
+        .flatMapLatest(repos.transactions::observeSpendRecords)
         .map { Insights.netSpend(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setSecureScreen(enabled: Boolean) = viewModelScope.launch { prefs.setSecureScreen(enabled) }
+    fun setMonthStart(start: MonthStart) = viewModelScope.launch { prefs.setMonthStart(start) }
+    fun setBudgetAlerts(on: Boolean) = viewModelScope.launch { prefs.setBudgetAlerts(on) }
+    fun setLoanReminders(on: Boolean) = viewModelScope.launch { prefs.setLoanReminders(on) }
     fun setBillsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBillsEnabled(enabled) }
+    fun setBillBalance(on: Boolean) = viewModelScope.launch { prefs.setBillBalance(on) }
+    fun setBillSpeed(speed: BillSpeed) = viewModelScope.launch { prefs.setBillSpeed(speed) }
+    fun setBillStay(stay: BillStay) = viewModelScope.launch { prefs.setBillStay(stay) }
+    fun setHideBalances(on: Boolean) = viewModelScope.launch { prefs.setHideBalances(on) }
     fun setCardsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setCardsEnabled(enabled) }
     fun setAutoUpdateCheck(enabled: Boolean) = viewModelScope.launch { prefs.setAutoUpdateCheck(enabled) }
     fun consumeMessage() { _message.value = null }
@@ -94,7 +108,9 @@ class SettingsViewModel(
                 }
                 // The file is written: this backup counts for the Data Safety reminder.
                 runCatching { prefs.setLastBackupAt(System.currentTimeMillis()) }
-                _message.value = "Encrypted backup saved. Keep the password safe: without it the backup can't be opened."
+                val left = repos.backup.receiptsLeftOut
+                _message.value = "Encrypted backup saved. Keep the password safe: without it the backup can't be opened." +
+                    if (left > 0) " $left older receipt ${if (left == 1) "photo" else "photos"} didn't fit and stay only on this phone." else ""
             } catch (e: IOException) {
                 _message.value = "Couldn't write the backup. Check there's enough free space and try again."
             } catch (e: Exception) {

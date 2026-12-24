@@ -54,11 +54,12 @@ abstract class MnyboxdWidgetProvider(private val kind: WidgetKind) : AppWidgetPr
     }
 }
 
-// The four widgets. Never rename these classes: the launcher stores placed widgets by class name.
+// The five widgets. Never rename these classes: the launcher stores placed widgets by class name.
 class QuickAddWidget : MnyboxdWidgetProvider(WidgetKind.QUICK_ADD)
 class AddIncomeWidget : MnyboxdWidgetProvider(WidgetKind.ADD_INCOME)
 class MonthlyWidget : MnyboxdWidgetProvider(WidgetKind.MONTHLY)
 class TrendWidget : MnyboxdWidgetProvider(WidgetKind.TREND)
+class FavouritesWidget : MnyboxdWidgetProvider(WidgetKind.FAVOURITES)
 
 /** Fires shortly after midnight so "today" and "this month" roll over. Not exported. */
 class WidgetRefreshReceiver : BroadcastReceiver() {
@@ -80,6 +81,7 @@ object WidgetUpdater {
         WidgetKind.MONTHLY -> MonthlyWidget::class.java
         WidgetKind.TREND -> TrendWidget::class.java
         WidgetKind.ADD_INCOME -> AddIncomeWidget::class.java
+        WidgetKind.FAVOURITES -> FavouritesWidget::class.java
     }
 
     fun component(context: Context, kind: WidgetKind) = ComponentName(context, providerClass(kind))
@@ -95,7 +97,8 @@ object WidgetUpdater {
         if (state !is DatabaseState.Ready) return WidgetRenderer.Content.Message("Open MNYBOXD to see your spending")
         val prefs = container.preferences.preferences.first()
         if (!prefs.onboardingDone) return WidgetRenderer.Content.Message("Open MNYBOXD to get started")
-        return WidgetRenderer.Content.Ready(WidgetSnapshot.load(container.repositories))
+        val data = WidgetSnapshot.load(container.repositories)
+        return WidgetRenderer.Content.Ready(data.copy(favourites = if (prefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.FAVOURITES)) data.favourites else emptyList(), locked = prefs.appLockOn))
     }
 
     suspend fun render(context: Context, kind: WidgetKind, ids: IntArray) {
@@ -139,8 +142,9 @@ object WidgetUpdater {
                             repos.accounts.observeWithBalances(),
                             repos.budgets.observeBook(),
                             repos.transactions.observeCount(),
-                            container.preferences.preferences.map { it.theme to it.onboardingDone },
-                        ) { a, b, c, t -> listOf(a, b, c, t) }
+                            container.preferences.preferences.map { listOf(it.theme, it.onboardingDone, it.appLockOn, it.monthStart, it.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.FAVOURITES)) },
+                            repos.favourites.observeAll(),
+                        ) { a, b, c, t, f -> listOf(a, b, c, t, f) }
                             // The database was closed under us (reset, restore). The next Ready state starts again.
                             .catch { }
                     }

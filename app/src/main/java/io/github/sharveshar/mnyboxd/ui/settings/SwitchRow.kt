@@ -4,6 +4,7 @@
 package io.github.sharveshar.mnyboxd.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,5 +54,25 @@ internal fun SwitchRow(
         }
         Spacer(Modifier.width(Space.xl))
         Switch(checked = checked, onCheckedChange = onSwitch)
+    }
+}
+
+/** A settings row that opens or does something, with an icon, a title and a line under it. */
+@Composable
+internal fun SettingsLink(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = Space.gutter, vertical = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Mnyboxd.colors.muted)
+        Spacer(Modifier.width(Space.lg))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
+        }
     }
 }

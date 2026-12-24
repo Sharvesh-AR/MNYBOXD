@@ -3,8 +3,12 @@
 
 package io.github.sharveshar.mnyboxd.ui.home
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.insights.SafeToSpend
+import io.github.sharveshar.mnyboxd.domain.insights.range
 import io.github.sharveshar.mnyboxd.ui.budgets.safeToSpend
+import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,6 +52,8 @@ data class HomeUiState(
     /** The month the budget card and the line show (the month picker), and the months on offer. */
     val month: YearMonth = YearMonth.now(),
     val months: List<YearMonth> = emptyList(),
+    /** The day months start on. */
+    val start: MonthStart = MonthStart.FIRST,
     val isCurrentMonth: Boolean = true,
     /**
      * Everything in your accounts minus what you owe on cards: the same net figure as the
@@ -86,17 +92,17 @@ class HomeViewModel(repos: Repositories, private val zone: () -> ZoneId = { Zone
     private val picked = MutableStateFlow<YearMonth?>(null)
 
     fun pickMonth(month: YearMonth) {
-        picked.value = month.takeIf { it != YearMonth.from(Today.date.value) }
+        picked.value = month.takeIf { it != state.value.months.firstOrNull() }
     }
 
-    val state: StateFlow<HomeUiState> = combine(Today.date, picked) { today, p -> today to p }.flatMapLatest { (today, p) ->
-        val current = YearMonth.from(today)
+    val state: StateFlow<HomeUiState> = combine(Today.date, picked, repos.monthStart, ::Triple).flatMapLatest { (today, p, start) ->
+        val current = start.monthOf(today)
         val month = p?.takeIf { !it.isAfter(current) } ?: current
-        val monthRange = TimeRange.month(month, zone())
+        val monthRange = start.range(month, zone())
         val todayRange = TimeRange.day(today, zone())
         // Weekly budgets reach into the weeks either side of a month.
-        val pickedAround = BudgetWindows.around(month)
-        val currentAround = BudgetWindows.around(current)
+        val pickedAround = BudgetWindows.around(month, start)
+        val currentAround = BudgetWindows.around(current, start)
         // From the earliest of those and last week's Monday (for the week card).
         val lastMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1)
         val from = minOf(pickedAround.range(zone()).startMillis, TimeRange.day(lastMonday, zone()).startMillis)
@@ -112,30 +118,27 @@ class HomeViewModel(repos: Repositories, private val zone: () -> ZoneId = { Zone
             val spent = Insights.netSpend(inMonth)
             val accounts = AccountUi.from(accountRows)
             val overall = book.overall(month)
-            val days = if (month == current) today.dayOfMonth else month.lengthOfMonth()
+            val days = if (month == current) DateSpan(start.first(month), today).days else start.days(month)
 
             // Alerts are about now: each budget over the day, week or month we're in.
             val names = categories.associate { it.id to it.name }
-            val alerts = book.forMonth(current).mapNotNull { b ->
-                val window = BudgetWindows.of(b.period, today).range(zone())
-                val inWindow = records.filter { it.occurredAt in window && (b.categoryId == null || it.categoryId == b.categoryId) }
-                val s = BudgetMath.status(b.amountPaise, Insights.netSpend(inWindow))
-                if (s.level == BudgetLevel.OK) null
-                else alertFor(if (b.categoryId == null) BudgetWords.title(b.period) else "${names[b.categoryId] ?: "Category"} budget", b.period, s)
+            val alerts = BudgetAlerts.current(book, records, today, zone(), start).filter { it.level != BudgetLevel.OK }.map { b ->
+                alertFor(if (b.categoryId == null) BudgetWords.title(b.period) else "${names[b.categoryId] ?: "Category"} budget", b.period, b.status)
             }.sortedByDescending { it.level }
 
             HomeUiState(
                 loading = false,
                 month = month,
                 months = (0 until HOME_MONTHS).map { current.minusMonths(it.toLong()) },
+                start = start,
                 isCurrentMonth = month == current,
                 balancePaise = accounts.netWorth().netPaise,
                 hasAccounts = accounts.any { !it.archived },
                 spentInMonth = spent,
                 spentToday = Insights.netSpend(records.filter { it.occurredAt in todayRange }),
-                budget = overall?.let { b -> BudgetMath.view(b.period, b.amountPaise, month, today, DailySpend.of(records, pickedAround, zone())) },
-                monthToDate = runningTotal(Insights.dailyNetSpend(inMonth, month.atDay(1), days, zone())),
-                safe = book.safeToSpend(records, today, zone()).overall,
+                budget = overall?.let { b -> BudgetMath.view(b.period, b.amountPaise, month, today, DailySpend.of(records, pickedAround, zone()), start) },
+                monthToDate = runningTotal(Insights.dailyNetSpend(inMonth, start.first(month), days, zone())),
+                safe = book.safeToSpend(records, today, zone(), start).overall,
                 alerts = alerts,
                 week = Insights.weekRecap(records, today, zone()),
                 recent = recent,

@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.components
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -41,6 +42,16 @@ fun interpolatePaise(from: Long, to: Long, fraction: Float): Long = when {
     }
 }
 
+/** Balances are covered (the eye on Home, or Settings → Hide balances). */
+val LocalHideBalances = staticCompositionLocalOf { false }
+const val HIDDEN_AMOUNT = "₹ ••••"
+const val HIDDEN_SPOKEN = "Balance hidden"
+
+@Composable
+fun HiddenAmount(style: TextStyle, modifier: Modifier = Modifier) {
+    Text(HIDDEN_AMOUNT, style = style, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = modifier.clearAndSetSemantics { contentDescription = HIDDEN_SPOKEN })
+}
+
 /**
  * An amount that counts smoothly to each new value (balances, totals). Only the displayed text
  * animates; screen readers always get the exact final [paise].
@@ -59,7 +70,13 @@ fun AnimatedMoney(
     hold: Boolean = false,
     prefix: String = "",
     format: (Long) -> String = { Money.format(it) },
+    /** What's in an account: covered while the user hides balances. */
+    isBalance: Boolean = false,
 ) {
+    if (isBalance && LocalHideBalances.current) {
+        HiddenAmount(style, modifier)
+        return
+    }
     val reduced = LocalReducedMotion.current
     var from by remember { mutableLongStateOf(if (countUpOnFirstShow && !reduced) 0L else paise) }
     var to by remember { mutableLongStateOf(if (countUpOnFirstShow && !reduced) 0L else paise) }

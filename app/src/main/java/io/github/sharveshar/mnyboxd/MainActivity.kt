@@ -48,11 +48,30 @@ sealed interface LaunchRequest {
     data class Open(val tab: AppTab) : LaunchRequest
     data class OpenAccount(val id: Long) : LaunchRequest
     data class OpenSubscription(val id: Long) : LaunchRequest
+    /** A Lent & borrowed reminder: that loan's page. */
+    data class OpenLoan(val id: Long) : LaunchRequest
     /** The "Update MNYBOXD" notification: Home, with the update pop-up open. */
     data object ShowUpdate : LaunchRequest
+    /** "Added: Salary": the repeating transactions page. */
+    data object OpenRepeating : LaunchRequest
+    /** The monthly recap notification: Insights on last month. */
+    data object OpenRecap : LaunchRequest
 }
 
 class MainActivity : ComponentActivity() {
+    // Another app's screen opened from here (a file picker, the share sheet, Android settings)
+    // is a trip MNYBOXD expects to come back from: the app lock doesn't treat it as leaving.
+    override fun startActivity(intent: Intent?, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        super.startActivity(intent, options)
+    }
+
+    @Deprecated("Called by the Activity Result APIs")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        appContainer.lock.goingOutside()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
     private val launchRequests = Channel<LaunchRequest>(Channel.CONFLATED)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,7 +101,9 @@ class MainActivity : ComponentActivity() {
             val intro = remember { mutableStateOf(playIntro) }
             CompositionLocalProvider(LocalReducedMotion provides reduced, LocalSecureWindows provides secure, LocalWordmarkIntro provides intro) {
                 AnimatedMnyboxdTheme(palette, reduced) {
-                    MnyboxdApp(container, launchRequests.receiveAsFlow())
+                    io.github.sharveshar.mnyboxd.ui.lock.AppLockGate(container) {
+                        MnyboxdApp(container, launchRequests.receiveAsFlow())
+                    }
                 }
             }
         }
@@ -104,8 +125,9 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Accepts only our own fixed actions. Data is ignored, and the only extras read (an account
-     * id for ACTION_OPEN_ACCOUNT, a subscription id for ACTION_OPEN_SUBSCRIPTION) must be positive numbers; anything else falls back to the
-     * Accounts tab. At most this opens one of MNYBOXD's own screens.
+     * id for ACTION_OPEN_ACCOUNT, a subscription id for ACTION_OPEN_SUBSCRIPTION, a loan id for
+     * ACTION_OPEN_LOAN) must be positive numbers; anything else falls back to the tab it belongs to.
+     * At most this opens one of MNYBOXD's own screens.
      */
     private fun handleIntent(intent: Intent?) {
         val request = when (intent?.action) {
@@ -113,6 +135,8 @@ class MainActivity : ComponentActivity() {
             ACTION_VOICE_ADD -> LaunchRequest.Voice
             ACTION_OPEN_HOME -> LaunchRequest.Open(AppTab.HOME)
             ACTION_SHOW_UPDATE -> LaunchRequest.ShowUpdate
+            ACTION_OPEN_REPEATING -> LaunchRequest.OpenRepeating
+            ACTION_OPEN_RECAP -> LaunchRequest.OpenRecap
             ACTION_OPEN_BUDGETS -> LaunchRequest.Open(AppTab.BUDGETS)
             ACTION_OPEN_ACCOUNTS -> LaunchRequest.Open(AppTab.ACCOUNTS)
             ACTION_OPEN_INSIGHTS -> LaunchRequest.Open(AppTab.INSIGHTS)
@@ -121,6 +145,8 @@ class MainActivity : ComponentActivity() {
             // A subscription reminder: that subscription's page, or Budgets if the id is no good.
             ACTION_OPEN_SUBSCRIPTION -> runCatching { intent.getLongExtra(EXTRA_SUBSCRIPTION_ID, 0L) }.getOrDefault(0L)
                 .let { id -> if (id > 0) LaunchRequest.OpenSubscription(id) else LaunchRequest.Open(AppTab.BUDGETS) }
+            ACTION_OPEN_LOAN -> runCatching { intent.getLongExtra(EXTRA_LOAN_ID, 0L) }.getOrDefault(0L)
+                .let { id -> if (id > 0) LaunchRequest.OpenLoan(id) else LaunchRequest.Open(AppTab.BUDGETS) }
             else -> null
         } ?: return
         launchRequests.trySend(request)
@@ -162,12 +188,16 @@ class MainActivity : ComponentActivity() {
         const val ACTION_ADD_INCOME = "${StableNames.PACKAGE_ID}.action.ADD_INCOME"
         const val ACTION_OPEN_HOME = "${StableNames.PACKAGE_ID}.action.OPEN_HOME"
         const val ACTION_SHOW_UPDATE = "${StableNames.PACKAGE_ID}.action.SHOW_UPDATE"
+        const val ACTION_OPEN_REPEATING = "${StableNames.PACKAGE_ID}.action.OPEN_REPEATING"
+        const val ACTION_OPEN_RECAP = "${StableNames.PACKAGE_ID}.action.OPEN_RECAP"
         const val ACTION_OPEN_BUDGETS = "${StableNames.PACKAGE_ID}.action.OPEN_BUDGETS"
         const val ACTION_OPEN_ACCOUNTS = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNTS"
         const val ACTION_OPEN_INSIGHTS = "${StableNames.PACKAGE_ID}.action.OPEN_INSIGHTS"
         const val ACTION_OPEN_ACCOUNT = "${StableNames.PACKAGE_ID}.action.OPEN_ACCOUNT"
         const val ACTION_OPEN_SUBSCRIPTION = "${StableNames.PACKAGE_ID}.action.OPEN_SUBSCRIPTION"
+        const val ACTION_OPEN_LOAN = "${StableNames.PACKAGE_ID}.action.OPEN_LOAN"
         const val EXTRA_SUBSCRIPTION_ID = "subscription_id"
+        const val EXTRA_LOAN_ID = "loan_id"
         const val EXTRA_ACCOUNT_ID = "account_id"
         const val SHORTCUT_ADD = "quick_add"
         const val SHORTCUT_VOICE = "voice_add"

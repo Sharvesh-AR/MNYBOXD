@@ -3,6 +3,16 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Backup
+import io.github.sharveshar.mnyboxd.ui.components.SelectChip
+import io.github.sharveshar.mnyboxd.data.prefs.BillStay
+import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.animation.AnimatedVisibility
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -37,11 +47,15 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ToggleOn
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +108,8 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,7 +127,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-private enum class SettingsPopup { NONE, EXPORT_PASSWORD, IMPORT_PASSWORD, CSV_WARNING, RESET_WARNING }
+private enum class SettingsPopup { NONE, EXPORT_PASSWORD, IMPORT_PASSWORD, CSV_WARNING, RESET_WARNING, MONTH_START }
 
 @Composable
 fun SettingsScreen(
@@ -121,9 +137,14 @@ fun SettingsScreen(
     onShortcuts: () -> Unit,
     onWidgets: () -> Unit,
     onCategories: () -> Unit,
+    onAutoBackup: () -> Unit = {},
+    onFavourites: () -> Unit = {},
     onAbout: () -> Unit,
     onReset: () -> Unit,
     onCards: () -> Unit = {},
+    onAppLock: () -> Unit = {},
+    onFeatures: () -> Unit = {},
+    onImportCsv: () -> Unit = {},
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val flow by viewModel.flow.collectAsStateWithLifecycle()
@@ -134,6 +155,7 @@ fun SettingsScreen(
     val importAnchor = rememberOriginAnchor()
     val csvAnchor = rememberOriginAnchor()
     val resetAnchor = rememberOriginAnchor()
+    val monthAnchor = rememberOriginAnchor()
     val restoreAnchor = importAnchor
     val updateAnchor = rememberOriginAnchor()
     var showUpdate by remember { mutableStateOf(false) }
@@ -166,10 +188,6 @@ fun SettingsScreen(
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }
         }
-    }
-    fun setCheckIn(on: Boolean) {
-        scope.launch { ExpenseCheckIn.setEnabled(context, on) }
-        if (on && !notificationsAllowed) allowNotifications()
     }
 
     LaunchedEffect(message) {
@@ -204,6 +222,35 @@ fun SettingsScreen(
                     "Each time you add an expense, income or refund",
                     checked = prefs.billsEnabled,
                 ) { viewModel.setBillsEnabled(it) }
+                AnimatedVisibility(prefs.billsEnabled) {
+                    Column {
+                        SwitchRow(
+                            Icons.Rounded.AccountBalanceWallet,
+                            "Balance on bills",
+                            if (prefs.hideBalances) "Left off while balances are hidden" else "What's left in the account, at the foot of each new bill",
+                            checked = prefs.billBalance,
+                        ) { viewModel.setBillBalance(it) }
+                        ChoiceRow("Printing speed", BillSpeed.entries, prefs.billSpeed, { it.label }) { viewModel.setBillSpeed(it) }
+                        ChoiceRow("How long a bill stays", BillStay.entries, prefs.billStay, { it.label }) { viewModel.setBillStay(it) }
+                    }
+                }
+
+                Group("Features")
+                SettingRow(
+                    Icons.Rounded.ToggleOn,
+                    "Features",
+                    Feature.entries.filter(prefs::has).let { on -> if (on.isEmpty()) "Calculator, split, repeating, receipts and more" else on.joinToString { it.title }.let { "On: $it" } },
+                    chevron = true,
+                    onClick = onFeatures,
+                )
+
+                Group("Your month")
+                SettingRow(Icons.Rounded.CalendarMonth, "Month starts on", MonthStartWords.row(prefs.monthStart, LocalDate.now()), Modifier.originAnchor(monthAnchor)) { popup = SettingsPopup.MONTH_START }
+
+                if (prefs.has(Feature.FORECAST)) {
+                    Group("Money forecast")
+                    io.github.sharveshar.mnyboxd.ui.plan.ForecastPreferences((LocalAppContainer.current ?: LocalContext.current.appContainer).preferences)
+                }
 
                 Group("Shortcuts")
                 SettingRow(
@@ -216,15 +263,11 @@ fun SettingsScreen(
                 SettingRow(Icons.Rounded.Widgets, "Home-screen widgets", "Quick Add, Add income, monthly overview and spending trend", chevron = true, onClick = onWidgets)
 
                 Group("Notifications")
-                SwitchRow(
-                    Icons.Rounded.Notifications,
-                    "Expense Check-in",
-                    if (prefs.checkInEnabled && !notificationsAllowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them."
-                    else "Get a daily reminder to record expenses.",
-                    checked = prefs.checkInEnabled,
-                    // While Android blocks notifications, the row fixes that and only the toggle switches it off.
-                    onSwitch = { setCheckIn(it) },
-                ) { if (prefs.checkInEnabled && !notificationsAllowed) allowNotifications() else setCheckIn(it) }
+                NotificationSwitch(Icons.Rounded.Notifications, "Expense Check-in", "Get a daily reminder to record expenses.", prefs.checkInEnabled, notificationsAllowed, ::allowNotifications) { on ->
+                    scope.launch { ExpenseCheckIn.setEnabled(context, on) }
+                }
+                NotificationSwitch(Icons.Rounded.DonutLarge, "Budget alerts", "When a budget reaches 80%, and when it's used up", prefs.budgetAlerts, notificationsAllowed, ::allowNotifications) { viewModel.setBudgetAlerts(it) }
+                NotificationSwitch(Icons.Rounded.Handshake, "Lent & borrowed reminders", "The day before money is due, and on the day", prefs.loanReminders, notificationsAllowed, ::allowNotifications) { viewModel.setLoanReminders(it) }
 
                 Group("Credit cards")
                 SwitchRow(
@@ -245,6 +288,20 @@ fun SettingsScreen(
                 }
 
                 Group("Privacy")
+                SettingRow(
+                    Icons.Rounded.Lock,
+                    "App lock",
+                    if (prefs.appLockOn) "On. PIN" + (if (prefs.appLockBiometric) ", fingerprint or face" else "") + " · " + io.github.sharveshar.mnyboxd.security.AppLock.afterLabel(prefs.appLockAfterSeconds).lowercase()
+                    else "Ask for a PIN or fingerprint when MNYBOXD opens",
+                    chevron = true,
+                    onClick = onAppLock,
+                )
+                SwitchRow(
+                    Icons.Rounded.Visibility,
+                    "Hide balances",
+                    "Covers balances on Home, in Accounts, in Quick Add and on bills. The eye on Home does the same",
+                    checked = prefs.hideBalances,
+                ) { viewModel.setHideBalances(it) }
                 SwitchRow(
                     Icons.Rounded.VisibilityOff,
                     "Hide app contents",
@@ -252,15 +309,17 @@ fun SettingsScreen(
                     checked = prefs.secureScreen,
                 ) { viewModel.setSecureScreen(it) }
                 SettingRow(
-                    Icons.Rounded.Lock,
+                    Icons.Rounded.Shield,
                     "Your data stays on this phone",
                     "Encrypted on-device database. No account, no ads or trackers, and MNYBOXD goes online only to look for its own updates. Android cloud backup is turned off for MNYBOXD, so uninstalling the app deletes your data: export a backup below first, and import it after you reinstall.",
                 )
 
                 Group("Data management")
+                SettingRow(Icons.Rounded.Backup, "Automatic backup", AutoBackupWords.status(prefs.autoBackup), chevron = true, onClick = onAutoBackup)
                 SettingRow(Icons.Rounded.Download, "Export backup", "Encrypted, password-protected file you save where you choose", Modifier.originAnchor(exportAnchor)) { popup = SettingsPopup.EXPORT_PASSWORD }
                 SettingRow(Icons.Rounded.Restore, "Import backup", "Restore a MNYBOXD backup file. Replaces everything here after you confirm", Modifier.originAnchor(importAnchor)) { popup = SettingsPopup.IMPORT_PASSWORD }
                 SettingRow(Icons.Rounded.TableChart, "Export as CSV", "Unencrypted spreadsheet of all transactions", Modifier.originAnchor(csvAnchor)) { popup = SettingsPopup.CSV_WARNING }
+                SettingRow(Icons.Rounded.UploadFile, "Import from CSV", "Add transactions from a bank statement or another app", chevron = true, onClick = onImportCsv)
                 SettingRow(
                     Icons.Rounded.DeleteForever,
                     "Reset MNYBOXD",
@@ -271,6 +330,7 @@ fun SettingsScreen(
 
                 Group("Organise")
                 SettingRow(Icons.Rounded.Category, "Categories", "Add, rename or archive categories", chevron = true, onClick = onCategories)
+                if (prefs.has(Feature.FAVOURITES)) SettingRow(Icons.Rounded.Star, "Favourites", "Rename, reorder or delete what you add with one tap", chevron = true, onClick = onFavourites)
 
                 if (viewModel.debugToolsAvailable) {
                     Group("Debug build only")
@@ -326,6 +386,10 @@ fun SettingsScreen(
         viewModel.holdPassword(pwd)
         popup = SettingsPopup.NONE
         exportLauncher.launch("mnyboxd-backup-${LocalDate.now()}.${BackupCodec.EXTENSION}")
+    }
+    MonthStartPopup(popup == SettingsPopup.MONTH_START, monthAnchor, prefs.monthStart, LocalDate.now(), { popup = SettingsPopup.NONE }) {
+        viewModel.setMonthStart(it)
+        popup = SettingsPopup.NONE
     }
     UpdatePopup(visible = showUpdate, anchor = updateAnchor, onClose = { showUpdate = false })
     PasswordPopup(
@@ -423,6 +487,22 @@ fun SettingsScreen(
     }
 }
 
+/** One of MNYBOXD's own notifications. While Android blocks them, the row fixes that and only the toggle switches it off. */
+@Composable
+private fun NotificationSwitch(icon: ImageVector, title: String, summary: String, on: Boolean, allowed: Boolean, onAllow: () -> Unit, onSet: (Boolean) -> Unit) {
+    fun set(value: Boolean) {
+        onSet(value)
+        if (value && !allowed) onAllow()
+    }
+    SwitchRow(
+        icon,
+        title,
+        if (on && !allowed) "Notifications are off for MNYBOXD, so it can't remind you. Tap to allow them." else summary,
+        checked = on,
+        onSwitch = ::set,
+    ) { if (on && !allowed) onAllow() else set(it) }
+}
+
 @Composable
 internal fun Group(title: String) {
     Text(
@@ -431,6 +511,20 @@ internal fun Group(title: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.xl, bottom = Space.xs).semantics { heading() },
     )
+}
+
+/** A setting with a few choices, side by side under its name. */
+@Composable
+private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.sm)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(Space.sm))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            options.forEach { o ->
+                SelectChip(selected = o == selected, label = label(o), onClick = { onSelect(o) }, modifier = Modifier.semantics { contentDescription = "$title: ${label(o)}" })
+            }
+        }
+    }
 }
 
 @Composable
@@ -463,7 +557,7 @@ private fun SettingRow(
 }
 
 @Composable
-private fun PasswordPopup(
+internal fun PasswordPopup(
     visible: Boolean,
     anchor: OriginAnchor,
     title: String,

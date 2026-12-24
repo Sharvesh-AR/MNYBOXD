@@ -11,6 +11,7 @@ import io.github.sharveshar.mnyboxd.domain.model.LoanKind
 import io.github.sharveshar.mnyboxd.domain.model.BillingFrequency
 import io.github.sharveshar.mnyboxd.domain.model.SubscriptionStatus
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
+import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
@@ -43,11 +44,34 @@ object BackupValidator {
     private const val MAX_SUBSCRIPTION_PAYMENTS = 200_000
     private const val MAX_LOANS = 10_000
     private const val MAX_LOAN_REPAYMENTS = 200_000
+    private const val MAX_RECURRING = 1_000
+    private const val MAX_TRIPS = 1_000
+    private const val MAX_RECEIPTS = 20_000
+    private const val MAX_RECEIPT_BASE64 = 8 * 1024 * 1024
+    private val CURRENCY = Regex("""[A-Z]{3}""")
+    private val FILE_NAME = Regex("""[A-Za-z0-9._-]{1,80}""")
     private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
     private val MONTH = Regex("""\d{4}-(0[1-9]|1[0-2])""")
     private const val MAX_PROBLEMS = 10
 
-    fun validate(s: BackupSnapshot): BackupValidation {
+    /**
+     * Without the favourites and repeating entries whose account is gone, or whose category is: a
+     * favourite is no use without one, a repeating entry can be given another. Versions 2.15 to 2.20
+     * let a category or account be deleted while these still used it, and that must never cost
+     * anyone the rest of their backup.
+     */
+    fun withoutLeftovers(s: BackupSnapshot): BackupSnapshot {
+        val accounts = s.accounts.mapTo(HashSet()) { it.id }
+        val categories = s.categories.mapTo(HashSet()) { it.id }
+        return s.copy(
+            favourites = s.favourites?.filter { it.accountId in accounts && it.categoryId in categories },
+            recurring = s.recurring?.filter { it.accountId in accounts && (it.toAccountId == null || it.toAccountId in accounts) }
+                ?.map { if (it.categoryId == null || it.categoryId in categories) it else it.copy(categoryId = null) },
+        )
+    }
+
+    fun validate(snapshot: BackupSnapshot): BackupValidation {
+        val s = withoutLeftovers(snapshot)
         val problems = mutableListOf<String>()
         fun fail(msg: String) { if (problems.size < MAX_PROBLEMS) problems += msg }
 
@@ -58,7 +82,9 @@ object BackupValidator {
             s.transactions.size > MAX_TRANSACTIONS || s.budgets.size > MAX_BUDGETS || s.budgetOverrides.size > MAX_BUDGET_OVERRIDES ||
             s.goals.orEmpty().size > MAX_GOALS || s.goalContributions.orEmpty().size > MAX_GOAL_CONTRIBUTIONS ||
             s.subscriptions.orEmpty().size > MAX_SUBSCRIPTIONS || s.subscriptionPayments.orEmpty().size > MAX_SUBSCRIPTION_PAYMENTS ||
-            s.loans.orEmpty().size > MAX_LOANS || s.loanRepayments.orEmpty().size > MAX_LOAN_REPAYMENTS
+            s.loans.orEmpty().size > MAX_LOANS || s.loanRepayments.orEmpty().size > MAX_LOAN_REPAYMENTS ||
+            s.recurring.orEmpty().size > MAX_RECURRING || s.trips.orEmpty().size > MAX_TRIPS || s.receipts.orEmpty().size > MAX_RECEIPTS ||
+            s.favourites.orEmpty().size > io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository.MAX
         ) return BackupValidation.Invalid(listOf("Backup contains more records than MNYBOXD supports"))
 
         // --- Accounts ---
@@ -80,6 +106,7 @@ object BackupValidator {
             if (a.dueDay != null && a.dueDay !in 1..31) fail("Account ${a.id} has an invalid due day")
             a.billAmountPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} bill out of range") }
             a.billMinimumPaise?.let { if (it < 0 || it > Money.MAX_PAISE) fail("Account ${a.id} minimum due out of range") }
+            a.lastDigits?.let { if (!AccountDigits.isStored(it)) fail("Account ${a.id} has invalid last digits") }
             a.billFor?.let { if (!DATE.matches(it) || runCatching { LocalDate.parse(it) }.isFailure) fail("Account ${a.id} has an invalid bill date") }
         }
         for (a in s.accounts) {
@@ -256,6 +283,7 @@ object BackupValidator {
             if (!validText(l.description, 0, LoanRules.MAX_DESCRIPTION)) fail("Loan ${l.id} has an invalid description")
             if (!Money.isValidAmount(l.amountPaise)) fail("Loan ${l.id} has an invalid amount")
             if (date(l.date) == null || (l.dueDate != null && date(l.dueDate) == null)) fail("Loan ${l.id} has an invalid date")
+            l.splitOf?.let { if (!validText(it, 1, 200)) fail("Loan ${l.id} has an invalid split") }
             loanAmounts[l.id] = l.amountPaise
         }
         val repaymentIds = HashSet<Long>()
@@ -270,6 +298,69 @@ object BackupValidator {
         }
         for ((id, total) in repaid) {
             if (total > (loanAmounts[id] ?: 0L)) fail("Loan $id has more repaid than was lent or borrowed")
+        }
+
+        // --- Trips, and transactions' trips and other currencies ---
+        val tripIds = HashSet<Long>()
+        for (t in s.trips.orEmpty()) {
+            if (t.id <= 0 || !tripIds.add(t.id)) fail("Trip has an invalid id")
+            if (!validText(t.name, 1, 40) || t.name.isBlank()) fail("Trip ${t.id} has an invalid name")
+            if (t.currency != null && !CURRENCY.matches(t.currency)) fail("Trip ${t.id} has an invalid currency")
+            val start = date(t.startDate)
+            val end = t.endDate?.let(::date)
+            if (start == null || (t.endDate != null && end == null) || (start != null && end != null && end < start)) fail("Trip ${t.id} has invalid dates")
+            t.budgetPaise?.let { if (!Money.isValidAmount(it)) fail("Trip ${t.id} has an invalid budget") }
+        }
+        for (t in s.transactions) {
+            t.tripId?.let { if (it !in tripIds) fail("Transaction ${t.id} refers to a missing trip") }
+            if ((t.foreignCurrency == null) != (t.foreignAmount == null)) fail("Transaction ${t.id} has half an amount in another currency")
+            t.foreignCurrency?.let { if (!CURRENCY.matches(it)) fail("Transaction ${t.id} has an invalid currency") }
+            t.foreignAmount?.let { if (it <= 0 || it > Money.MAX_PAISE) fail("Transaction ${t.id} has an invalid amount in another currency") }
+        }
+
+        // --- Repeating transactions ---
+        val recurringIds = HashSet<Long>()
+        for (r in s.recurring.orEmpty()) {
+            if (r.id <= 0 || !recurringIds.add(r.id)) fail("Repeating transaction has an invalid id")
+            val type = enumOrNull<TransactionType>(r.type)
+            if (type == null || type == TransactionType.REFUND) fail("Repeating transaction ${r.id} has an invalid type")
+            if (!Money.isValidAmount(r.amountPaise)) fail("Repeating transaction ${r.id} has an invalid amount")
+            if (r.accountId !in accountTypes) fail("Repeating transaction ${r.id} refers to a missing account")
+            r.toAccountId?.let { if (it !in accountTypes) fail("Repeating transaction ${r.id} refers to a missing account") }
+            r.categoryId?.let { if (it !in categoryKinds) fail("Repeating transaction ${r.id} refers to a missing category") }
+            if (r.channel != null && enumOrNull<PaymentChannel>(r.channel) == null) fail("Repeating transaction ${r.id} has an unknown method")
+            if (r.provider != null && enumOrNull<PaymentProvider>(r.provider) == null) fail("Repeating transaction ${r.id} has an unknown app")
+            if (!validText(r.description, 0, io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules.MAX_DESCRIPTION)) fail("Repeating transaction ${r.id} has an invalid description")
+            if (enumOrNull<io.github.sharveshar.mnyboxd.domain.model.RepeatEvery>(r.every) == null) fail("Repeating transaction ${r.id} has an unknown repeat")
+            if (enumOrNull<io.github.sharveshar.mnyboxd.domain.model.RecurringStatus>(r.status) == null) fail("Repeating transaction ${r.id} has an unknown status")
+            if (r.interval !in io.github.sharveshar.mnyboxd.domain.recurring.RepeatMath.INTERVALS) fail("Repeating transaction ${r.id} has an invalid interval")
+            if (r.anchorDay !in 1..31) fail("Repeating transaction ${r.id} has an invalid day")
+            if (date(r.nextDate) == null || (r.endDate != null && date(r.endDate) == null)) fail("Repeating transaction ${r.id} has an invalid date")
+        }
+
+        // --- Favourites ---
+        val favouriteIds = HashSet<Long>()
+        for (f in s.favourites.orEmpty()) {
+            if (f.id <= 0 || !favouriteIds.add(f.id)) fail("Favourite has an invalid id")
+            val type = enumOrNull<TransactionType>(f.type)
+            if (type != TransactionType.EXPENSE && type != TransactionType.INCOME) fail("Favourite ${f.id} has an invalid type")
+            if (!Money.isValidAmount(f.amountPaise)) fail("Favourite ${f.id} has an invalid amount")
+            if (!validText(f.name, 1, io.github.sharveshar.mnyboxd.data.repo.FavouriteRepository.MAX_NAME)) fail("Favourite ${f.id} has an invalid name")
+            if (f.accountId !in accountTypes) fail("Favourite ${f.id} refers to a missing account")
+            if (f.categoryId !in categoryKinds) fail("Favourite ${f.id} refers to a missing category")
+            if (f.channel != null && enumOrNull<PaymentChannel>(f.channel) == null) fail("Favourite ${f.id} has an unknown method")
+            if (f.provider != null && enumOrNull<PaymentProvider>(f.provider) == null) fail("Favourite ${f.id} has an unknown app")
+        }
+
+        // --- Receipt photos ---
+        val txIds = s.transactions.mapTo(HashSet()) { it.id }
+        val receiptIds = HashSet<Long>()
+        val receiptNames = HashSet<String>()
+        for (r in s.receipts.orEmpty()) {
+            if (r.id <= 0 || !receiptIds.add(r.id)) fail("Receipt photo has an invalid id")
+            if (r.transactionId !in txIds) fail("Receipt photo ${r.id} refers to a missing transaction")
+            if (!FILE_NAME.matches(r.fileName) || r.fileName.startsWith(".") || !receiptNames.add(r.fileName)) fail("Receipt photo ${r.id} has an invalid name")
+            if (r.jpeg.length > MAX_RECEIPT_BASE64 || runCatching { java.util.Base64.getDecoder().decode(r.jpeg) }.isFailure) fail("Receipt photo ${r.id} is damaged")
         }
 
         if (problems.isNotEmpty()) return BackupValidation.Invalid(problems)

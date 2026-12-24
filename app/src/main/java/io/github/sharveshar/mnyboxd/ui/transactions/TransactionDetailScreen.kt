@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.transactions
 
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -128,6 +129,7 @@ fun TransactionDetailScreen(
     onEdit: (Long) -> Unit,
     onRefund: (Long) -> Unit,
     onOpen: (Long) -> Unit,
+    onAddAgain: (Long) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
@@ -137,6 +139,7 @@ fun TransactionDetailScreen(
     val billAnchor = rememberOriginAnchor()
     val messages = LocalAppMessages.current
     val container = LocalAppContainer.current ?: LocalContext.current.appContainer
+    val receiptsOn = container.preferences.preferences.collectAsStateWithLifecycle(null).value?.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECEIPTS) == true
     LaunchedEffect(Unit) {
         viewModel.deleted.collect { removed ->
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -220,6 +223,19 @@ fun TransactionDetailScreen(
                 row.channel?.let { DetailRow("Method", it.label) }
                 row.provider?.let { DetailRow("App", it.label) }
                 if (row.description.isNotBlank()) DetailRow("Note", row.description)
+            }
+            // A refund belongs to one expense, so it isn't something to add again.
+            if (row.type != TransactionType.REFUND) {
+                Spacer(Modifier.height(Space.md))
+                androidx.compose.material3.OutlinedButton(onClick = { onAddAgain(row.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.Replay, contentDescription = null)
+                    Spacer(Modifier.width(Space.sm))
+                    Text("Add again today")
+                }
+            }
+            TransactionExtraDetails(container, row)
+            if (row.type != TransactionType.TRANSFER && receiptsOn || row.receipts > 0) {
+                ReceiptsSection(container, row.id)
             }
             if (row.type == TransactionType.EXPENSE && state.refunds.isNotEmpty()) {
                 SectionHeader("Refunds · ${Money.format(state.refundedPaise)} returned", Modifier.padding(top = Space.md))

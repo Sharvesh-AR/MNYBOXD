@@ -40,6 +40,77 @@ data class BackupSnapshot(
     val loanRepayments: List<BackupLoanRepayment>? = null,
     /** The id of the "Lent & borrowed" account, if MNYBOXD has made one. */
     val loanLedgerAccountId: Long? = null,
+    /**
+     * Repeating transactions (2.15). Null in older backups: the phone's rules are then removed,
+     * as they point at accounts the restore replaces.
+     */
+    val recurring: List<BackupRecurring>? = null,
+    /** Trips (2.15). Null (none, or an older backup) keeps the phone's. */
+    val trips: List<BackupTrip>? = null,
+    /** Receipt photos (2.15), the newest first, as many as fit; see [BackupRepository]. */
+    val receipts: List<BackupReceipt>? = null,
+    /** Favourites (2.16). Null (left out) when there were none; like repeating rules, a restore replaces the phone's. */
+    val favourites: List<BackupFavourite>? = null,
+)
+
+@Serializable
+data class BackupFavourite(
+    val id: Long,
+    val name: String,
+    val type: String,
+    val amountPaise: Long,
+    val accountId: Long,
+    val categoryId: Long,
+    val channel: String? = null,
+    val provider: String? = null,
+    val sortOrder: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Serializable
+data class BackupRecurring(
+    val id: Long,
+    val type: String,
+    val amountPaise: Long,
+    val accountId: Long,
+    val toAccountId: Long? = null,
+    val categoryId: Long? = null,
+    val channel: String? = null,
+    val provider: String? = null,
+    val description: String = "",
+    val every: String,
+    val interval: Int = 1,
+    val anchorDay: Int,
+    val nextDate: String,
+    val endDate: String? = null,
+    val autoAdd: Boolean = true,
+    val status: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Serializable
+data class BackupTrip(
+    val id: Long,
+    val name: String,
+    val currency: String? = null,
+    val startDate: String,
+    val endDate: String? = null,
+    val budgetPaise: Long? = null,
+    val archived: Boolean = false,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** A receipt photo: its JPEG bytes in Base64. */
+@Serializable
+data class BackupReceipt(
+    val id: Long,
+    val transactionId: Long,
+    val fileName: String,
+    val createdAt: Long,
+    val jpeg: String,
 )
 
 @Serializable
@@ -63,6 +134,8 @@ data class BackupAccount(
     val billAmountPaise: Long? = null,
     val billMinimumPaise: Long? = null,
     val billPaid: Boolean = false,
+    /** Last digits, "1234 5678" (2.20 and later). Left out when there are none, so older versions can still read the file. */
+    val lastDigits: String? = null,
 )
 
 @Serializable
@@ -94,6 +167,10 @@ data class BackupTransaction(
     val createdAt: Long,
     val updatedAt: Long,
     val clientRef: String,
+    /** Since 2.15: the trip, and the amount in another currency (ISO code, hundredths). */
+    val tripId: Long? = null,
+    val foreignCurrency: String? = null,
+    val foreignAmount: Long? = null,
 )
 
 @Serializable
@@ -186,6 +263,8 @@ data class BackupLoan(
     val accountId: Long? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Since 2.15: a friend's share of a split expense (that expense's client_ref). */
+    val splitOf: String? = null,
 )
 
 @Serializable

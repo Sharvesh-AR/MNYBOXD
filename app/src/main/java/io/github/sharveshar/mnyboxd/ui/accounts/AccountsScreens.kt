@@ -3,6 +3,13 @@
 
 package io.github.sharveshar.mnyboxd.ui.accounts
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.FlowRow
+import io.github.sharveshar.mnyboxd.ui.components.rememberOriginAnchor
+import io.github.sharveshar.mnyboxd.ui.components.originAnchor
+import io.github.sharveshar.mnyboxd.data.repo.WriteResult
+import io.github.sharveshar.mnyboxd.ui.components.HIDDEN_SPOKEN
+import io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances
 import io.github.sharveshar.mnyboxd.ui.common.netWorth
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -89,10 +96,14 @@ data class AccountsUiState(val loading: Boolean = true, val accounts: List<Accou
     val netWorth get() = accounts.netWorth()
 }
 
-class AccountsViewModel(repos: Repositories) : ViewModel() {
+class AccountsViewModel(private val repos: Repositories) : ViewModel() {
     val state: StateFlow<AccountsUiState> = repos.accounts.observeWithBalances()
         .map { AccountsUiState(false, AccountUi.from(it)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    /** Null when it worked, or why it didn't. */
+    suspend fun fixBalance(account: AccountUi, actualPaise: Long, record: Boolean, clientRef: String): String? =
+        (repos.balances.fix(account.id, actualPaise, account.balancePaise, record, clientRef) as? WriteResult.Rejected)?.reason
 }
 
 @Composable
@@ -119,11 +130,11 @@ fun AccountsScreen(
             val nw = state.netWorth
             Column(Modifier.staggered(stagger, 0).padding(horizontal = Space.gutter, vertical = Space.lg)) {
                 Text("Net worth", style = MaterialTheme.typography.labelLarge, color = Mnyboxd.colors.muted)
-                MoneyText(nw.netPaise, MaterialTheme.typography.displayMedium, color = if (nw.netPaise < 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
+                MoneyText(nw.netPaise, MaterialTheme.typography.displayMedium, isBalance = true, color = if (nw.netPaise < 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(Space.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.xxl)) {
-                    LabeledAmount("Assets", nw.assetsPaise)
-                    LabeledAmount("Owed on cards", nw.liabilitiesPaise, valueColor = if (nw.liabilitiesPaise > 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
+                    LabeledAmount("Assets", nw.assetsPaise, isBalance = true)
+                    LabeledAmount("Owed on cards", nw.liabilitiesPaise, isBalance = true, valueColor = if (nw.liabilitiesPaise > 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -175,6 +186,7 @@ fun AccountsScreen(
 @Composable
 private fun AccountRow(a: AccountUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val color = Mnyboxd.colors.categoryPalette[a.colorIndex.coerceIn(0, 9)]
+    val hidden = LocalHideBalances.current
     val (value, label, valueColor) = when (a.type) {
         AccountType.CREDIT_CARD -> Triple(Money.format(a.outstandingPaise), if (a.balancePaise > 0) "credit" else "owed", if (a.outstandingPaise > 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
         AccountType.DEBIT_CARD -> Triple("", "", MaterialTheme.colorScheme.onSurface)
@@ -188,7 +200,7 @@ private fun AccountRow(a: AccountUi, onClick: () -> Unit, modifier: Modifier = M
             .heightIn(min = 64.dp)
             .padding(horizontal = Space.gutter, vertical = Space.sm)
             .semantics(mergeDescendants = true) {
-                contentDescription = "${a.name}, ${a.subtitle}" + if (a.type == AccountType.DEBIT_CARD) "" else ", ${spokenAmount(if (a.type == AccountType.CREDIT_CARD) a.outstandingPaise else a.balancePaise)} $label"
+                contentDescription = "${a.name}, ${a.subtitle}" + if (a.type == AccountType.DEBIT_CARD) "" else if (hidden) ", $HIDDEN_SPOKEN" else ", ${spokenAmount(if (a.type == AccountType.CREDIT_CARD) a.outstandingPaise else a.balancePaise)} $label"
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -200,13 +212,14 @@ private fun AccountRow(a: AccountUi, onClick: () -> Unit, modifier: Modifier = M
         }
         if (value.isNotEmpty()) {
             Column(horizontalAlignment = Alignment.End) {
-                AnimatedMoney(if (a.type == AccountType.CREDIT_CARD) a.outstandingPaise else a.balancePaise, AmountStyle.row, color = valueColor)
+                AnimatedMoney(if (a.type == AccountType.CREDIT_CARD) a.outstandingPaise else a.balancePaise, AmountStyle.row, color = valueColor, isBalance = true)
                 if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall, color = Mnyboxd.colors.muted)
             }
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AccountDetailScreen(
     accountId: Long,
@@ -223,6 +236,10 @@ fun AccountDetailScreen(
     val accounts by accountsViewModel.state.collectAsStateWithLifecycle()
     val tx by transactionsViewModel.state.collectAsStateWithLifecycle()
     val a = accounts.accounts.firstOrNull { it.id == accountId }
+    val hidden = LocalHideBalances.current
+    var fixing by rememberSaveable { mutableStateOf(false) }
+    val fixAnchor = rememberOriginAnchor()
+    if (a != null) FixBalancePopup(fixing, fixAnchor, a, hidden, accountsViewModel) { fixing = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(Space.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
@@ -257,8 +274,8 @@ fun AccountDetailScreen(
                     when (a.type) {
                         AccountType.CREDIT_CARD -> {
                             Text("Outstanding", style = MaterialTheme.typography.labelLarge, color = Mnyboxd.colors.muted)
-                            MoneyText(a.outstandingPaise, MaterialTheme.typography.displaySmall, color = if (a.outstandingPaise > 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
-                            a.creditLimitPaise?.takeIf { it > 0 }?.let { limit ->
+                            MoneyText(a.outstandingPaise, MaterialTheme.typography.displaySmall, isBalance = true, color = if (a.outstandingPaise > 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
+                            a.creditLimitPaise?.takeIf { it > 0 && !hidden }?.let { limit ->
                                 Spacer(Modifier.height(Space.md))
                                 val used = a.outstandingPaise
                                 val level = when {
@@ -270,25 +287,29 @@ fun AccountDetailScreen(
                                 Spacer(Modifier.height(Space.sm))
                                 Text("${Money.format((limit - used).coerceAtLeast(0))} available of ${Money.format(limit)}", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.muted)
                             }
-                            if (a.balancePaise > 0) Text("Credit balance ${Money.format(a.balancePaise)}", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.positive)
+                            if (a.balancePaise > 0 && !hidden) Text("Credit balance ${Money.format(a.balancePaise)}", style = MaterialTheme.typography.bodySmall, color = Mnyboxd.colors.positive)
                         }
                         AccountType.DEBIT_CARD -> {
                             Text("Payments come from ${a.linkedAccountName ?: "its linked bank"}", style = MaterialTheme.typography.bodyMedium, color = Mnyboxd.colors.muted)
                             Spacer(Modifier.height(Space.xs))
-                            MoneyText(a.balancePaise, MaterialTheme.typography.displaySmall)
+                            MoneyText(a.balancePaise, MaterialTheme.typography.displaySmall, isBalance = true)
                         }
                         else -> {
                             Text("Balance", style = MaterialTheme.typography.labelLarge, color = Mnyboxd.colors.muted)
-                            MoneyText(a.balancePaise, MaterialTheme.typography.displaySmall, color = if (a.balancePaise < 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
+                            MoneyText(a.balancePaise, MaterialTheme.typography.displaySmall, isBalance = true, color = if (a.balancePaise < 0) Mnyboxd.colors.negative else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     AnimatedVisibility(!a.archived) {
                         Column {
                             Spacer(Modifier.height(Space.lg))
-                            FilledTonalButton(onClick = onAddHere, modifier = Modifier.sharedContainer("entry-account-add", 24)) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Spacer(Modifier.width(Space.sm))
-                                Text("Add transaction")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                                FilledTonalButton(onClick = onAddHere, modifier = Modifier.sharedContainer("entry-account-add", 24)) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(Modifier.width(Space.sm))
+                                    Text("Add transaction")
+                                }
+                                // A debit card's balance is its bank's.
+                                if (a.type != AccountType.DEBIT_CARD) OutlinedButton(onClick = { fixing = true }, modifier = Modifier.originAnchor(fixAnchor)) { Text("Fix balance") }
                             }
                         }
                     }

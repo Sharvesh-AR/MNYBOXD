@@ -488,6 +488,7 @@ fun ProportionRow(
     leading: (@Composable () -> Unit)? = null,
     /** False while another row is focused: this one fades back. */
     emphasised: Boolean = true,
+    onClickLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val fraction = if (total <= 0) 0f else (value.toFloat() / total).coerceIn(0f, 1f)
@@ -497,7 +498,7 @@ fun ProportionRow(
         modifier
             .fillMaxWidth()
             .graphicsLayer { this.alpha = alpha }
-            .then(if (onClick != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
             .padding(vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {

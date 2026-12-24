@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.data
 
+import io.github.sharveshar.mnyboxd.domain.insights.range
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
@@ -163,7 +165,7 @@ class LoanRepositoryTest {
         // A real expense for comparison.
         txs.save(TransactionDraft(TransactionType.EXPENSE, 500_00, hdfc, null, db.categoryDao().getAll().first { it.key == "food" }.id, null, null, null, "Lunch", clock()), "lunch")
 
-        val month = db.transactionDao().getSpendRecords(TimeRange.month(YearMonth.from(today), zone).startMillis, TimeRange.month(YearMonth.from(today), zone).endMillis)
+        val month = db.transactionDao().getSpendRecords(MonthStart.FIRST.range(YearMonth.from(today), zone).startMillis, MonthStart.FIRST.range(YearMonth.from(today), zone).endMillis)
         assertEquals(500_00, Insights.netSpend(month))
         assertEquals(0, Insights.income(month))
         assertEquals(10, BudgetMath.status(5_000_00, Insights.netSpend(month)).percentUsed)

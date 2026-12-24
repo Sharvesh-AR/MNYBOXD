@@ -3,6 +3,31 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.ui.insights.PlaceViewModel
+import io.github.sharveshar.mnyboxd.ui.insights.PlaceScreen
+import io.github.sharveshar.mnyboxd.ui.insights.PlacesViewModel
+import io.github.sharveshar.mnyboxd.ui.insights.PlacesScreen
+import io.github.sharveshar.mnyboxd.ui.navigation.PlaceRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.PlacesRoute
+import io.github.sharveshar.mnyboxd.ui.settings.FavouritesViewModel
+import io.github.sharveshar.mnyboxd.ui.settings.FavouritesScreen
+import io.github.sharveshar.mnyboxd.ui.settings.AutoBackupViewModel
+import io.github.sharveshar.mnyboxd.ui.settings.AutoBackupScreen
+import io.github.sharveshar.mnyboxd.ui.navigation.FavouritesRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.AutoBackupRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.YearRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.AffordRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.ForecastRoute
+import io.github.sharveshar.mnyboxd.ui.insights.YearViewModel
+import io.github.sharveshar.mnyboxd.ui.insights.YearRecapScreen
+import io.github.sharveshar.mnyboxd.ui.plan.AffordViewModel
+import io.github.sharveshar.mnyboxd.ui.plan.AffordScreen
+import io.github.sharveshar.mnyboxd.ui.plan.AffordEntryRow
+import io.github.sharveshar.mnyboxd.ui.plan.ForecastScreen
+import io.github.sharveshar.mnyboxd.ui.plan.ForecastEntryRow
+import io.github.sharveshar.mnyboxd.ui.plan.ForecastWarningCard
+import io.github.sharveshar.mnyboxd.ui.plan.ForecastViewModel
+import io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances
 import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
@@ -12,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -194,6 +220,25 @@ import io.github.sharveshar.mnyboxd.ui.navigation.AboutRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.AccountDetailRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CardSettingsRoute
 import io.github.sharveshar.mnyboxd.ui.navigation.CardsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.RepeatingRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.RepeatingEditRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripsRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripDetailRoute
+import io.github.sharveshar.mnyboxd.ui.navigation.TripEditRoute
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEditScreen
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEditViewModel
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingEntryRow
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingScreen
+import io.github.sharveshar.mnyboxd.ui.repeating.RepeatingViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripDetailScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripDetailViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripEditScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripEditViewModel
+import io.github.sharveshar.mnyboxd.ui.trips.TripsEntryRow
+import io.github.sharveshar.mnyboxd.ui.trips.TripsScreen
+import io.github.sharveshar.mnyboxd.ui.trips.TripsViewModel
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
+import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.update.UpdateNotifier
@@ -267,10 +312,13 @@ import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailScreen
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionDetailViewModel
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsScreen
+import io.github.sharveshar.mnyboxd.ui.transactions.ActivityFilter
+import io.github.sharveshar.mnyboxd.ui.transactions.ActivityRequest
 import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsViewModel
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
@@ -314,7 +362,7 @@ fun MnyboxdApp(container: AppContainer, launchRequests: Flow<LaunchRequest>) {
                         container.preferences.setOnboardingDone()
                     }
                 })
-                else -> Box(Modifier.fillMaxSize()) {
+                else -> CompositionLocalProvider(LocalHideBalances provides p.hideBalances) { Box(Modifier.fillMaxSize()) {
                     MainShell(
                         launchRequests = launchRequests,
                         dockOrder = p.dockOrder,
@@ -324,7 +372,7 @@ fun MnyboxdApp(container: AppContainer, launchRequests: Flow<LaunchRequest>) {
                     AnimatedVisibility(visible = p.tourPending, enter = fadeIn(tween(0)), exit = fadeOut(tween(280))) {
                         OnboardingTour(onDone = { scope.launch { container.preferences.setTourPending(false) } })
                     }
-                }
+                } }
             }
         }
     }
@@ -365,6 +413,9 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
     val printer = remember { BillPrinter() }
     val container = LocalAppContainer.current ?: context.appContainer
     var showUpdate by remember { mutableStateOf(false) }
+    // Activity was opened from a category in Insights, so Back returns there. Any other tab ends that.
+    var backToInsights by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selectedTab) { if (selectedTab != null && selectedTab != AppTab.ACTIVITY) backToInsights = false }
     val cardsPrefs by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = io.github.sharveshar.mnyboxd.data.prefs.UserPreferences())
 
     fun openQuickAdd(route: EntryRoute) {
@@ -391,10 +442,24 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     showUpdate = true
                     container.updater.check()
                 }
+                LaunchRequest.OpenRepeating -> {
+                    nav.switchTab(BudgetsRoute)
+                    nav.navigate(RepeatingRoute) { launchSingleTop = true }
+                }
+                LaunchRequest.OpenRecap -> {
+                    io.github.sharveshar.mnyboxd.ui.insights.InsightsRequest.month.value =
+                        container.preferences.preferences.first().monthStart.monthOf(java.time.LocalDate.now()).minusMonths(1)
+                    nav.switchTab(InsightsRoute)
+                }
                 is LaunchRequest.OpenSubscription -> {
                     nav.switchTab(BudgetsRoute)
                     nav.navigate(SubscriptionsRoute) { launchSingleTop = true }
                     nav.navigate(SubscriptionDetailRoute(r.id)) { launchSingleTop = true }
+                }
+                is LaunchRequest.OpenLoan -> {
+                    nav.switchTab(BudgetsRoute)
+                    nav.navigate(LoansRoute) { launchSingleTop = true }
+                    nav.navigate(LoanDetailRoute(r.id)) { launchSingleTop = true }
                 }
             }
         }
@@ -443,6 +508,20 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onSafeToSpend = { nav.navigate(SafeToSpendRoute) { launchSingleTop = true } },
                                     cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
                                     onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
+                                    onHideBalances = { hide -> shellScope.launch { container.preferences.setHideBalances(hide) } },
+                                    forecastCard = if (cardsPrefs.has(Feature.FORECAST)) {
+                                        { m ->
+                                            val forecast by mnyboxdViewModel { c, _ -> ForecastViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle()
+                                            ForecastWarningCard(forecast, { nav.navigate(ForecastRoute) { launchSingleTop = true } }, m)
+                                        }
+                                    } else null,
+                                    dueCard = if (cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.REPEATING)) {
+                                        { m ->
+                                            val repeating = mnyboxdViewModel { c, _ -> io.github.sharveshar.mnyboxd.ui.repeating.RepeatingViewModel(c.repositories) }
+                                            val waiting by repeating.waiting.collectAsStateWithLifecycle()
+                                            io.github.sharveshar.mnyboxd.ui.repeating.RepeatingDueCard(waiting, onAdd = { repeating.add(it) }, onSkip = { repeating.skip(it) }, modifier = m)
+                                        }
+                                    } else null,
                                 )
                             }
                         }
@@ -488,12 +567,37 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onLoans = { nav.navigate(LoansRoute) { launchSingleTop = true } },
                                     cards = mnyboxdViewModel { c, _ -> CardsViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle().value,
                                     onCards = { nav.navigate(CardsRoute) { launchSingleTop = true } },
+                                    extraRows = buildList {
+                                        if (cardsPrefs.has(Feature.AFFORD)) add("afford" to { m: Modifier -> AffordEntryRow({ nav.navigate(AffordRoute) { launchSingleTop = true } }, m) })
+                                        if (cardsPrefs.has(Feature.FORECAST)) {
+                                            val forecast by mnyboxdViewModel { c, _ -> ForecastViewModel(c.repositories, c.preferences) }.state.collectAsStateWithLifecycle()
+                                            add("forecast" to { m: Modifier -> ForecastEntryRow(forecast, { nav.navigate(ForecastRoute) { launchSingleTop = true } }, m) })
+                                        }
+                                        if (cardsPrefs.has(Feature.REPEATING)) {
+                                            val repeating = mnyboxdViewModel { c, _ -> RepeatingViewModel(c.repositories) }
+                                            val rows by repeating.rows.collectAsStateWithLifecycle()
+                                            val today by Today.date.collectAsStateWithLifecycle()
+                                            add("repeating" to { m: Modifier -> RepeatingEntryRow(rows, today, { nav.navigate(RepeatingRoute) { launchSingleTop = true } }, m) })
+                                        }
+                                        if (cardsPrefs.has(Feature.CURRENCY)) {
+                                            val trips = mnyboxdViewModel { c, _ -> TripsViewModel(c.repositories) }
+                                            val list by trips.trips.collectAsStateWithLifecycle()
+                                            add("trips" to { m: Modifier -> TripsEntryRow(list, { nav.navigate(TripsRoute) { launchSingleTop = true } }, m) })
+                                        }
+                                    },
                                 )
                             }
                         }
                         composable<InsightsRoute> {
                             ProvideNavAnimatedScope(this) {
-                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd)
+                                InsightsScreen(mnyboxdViewModel { c, h -> InsightsViewModel(c.repositories, h) }, tabPaddingWithAdd, showCalendar = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.CALENDAR), canShare = cardsPrefs.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.RECAP), onYear = if (cardsPrefs.has(Feature.YEAR)) { y -> nav.navigate(YearRoute(y)) { launchSingleTop = true } } else null,
+                                    onPlaces = if (cardsPrefs.has(Feature.PLACES)) { m -> nav.navigate(PlacesRoute(m.toString())) { launchSingleTop = true } } else null,
+                                    onPlace = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } },
+                                    onCategory = { id, span ->
+                                        ActivityRequest.filter.value = ActivityFilter(id, span)
+                                        nav.switchTab(TransactionsRoute)
+                                        backToInsights = true
+                                    })
                             }
                         }
                         quickAddDestinations(nav)
@@ -504,6 +608,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                     onBack = { nav.popBackStack() },
                                     onEdit = { openQuickAdd(EntryRoute(editId = it)) },
                                     onRefund = { openQuickAdd(EntryRoute(refundOf = it)) },
+                                    onAddAgain = { openQuickAdd(EntryRoute(copyOf = it)) },
                                     onOpen = { nav.navigate(TransactionDetailRoute(it)) },
                                 )
                             }
@@ -526,7 +631,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                         }
                         composable<AccountEditRoute> {
                             AccountEditScreen(
-                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
+                                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }, c.preferences.preferences.map { it.has(Feature.BANK_MESSAGES) }) },
                                 onDone = { nav.popBackStack() },
                                 onDeleted = { nav.popBackStack(AccountsRoute, inclusive = false) || nav.popBackStack() },
                             )
@@ -538,11 +643,28 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onThemes = { nav.navigate(ThemesRoute) },
                                 onShortcuts = { nav.navigate(ShortcutsRoute) },
                                 onWidgets = { nav.navigate(WidgetsRoute) },
+                                onAutoBackup = { nav.navigate(AutoBackupRoute) { launchSingleTop = true } },
+                                onFavourites = { nav.navigate(FavouritesRoute) { launchSingleTop = true } },
                                 onCategories = { nav.navigate(CategoriesRoute) },
                                 onAbout = { nav.navigate(AboutRoute) },
                                 onReset = { nav.navigate(ResetRoute) },
                                 onCards = { nav.navigate(CardSettingsRoute) },
+                                onAppLock = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute) },
+                                onFeatures = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute) },
+                                onImportCsv = { nav.navigate(io.github.sharveshar.mnyboxd.ui.navigation.CsvImportRoute) },
                             )
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.AppLockRoute> {
+                            io.github.sharveshar.mnyboxd.ui.lock.AppLockSettingsScreen(container, onBack = { nav.popBackStack() })
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.CsvImportRoute> {
+                            io.github.sharveshar.mnyboxd.ui.settings.CsvImportScreen(
+                                mnyboxdViewModel { c, _ -> io.github.sharveshar.mnyboxd.ui.settings.CsvImportViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
+                        composable<io.github.sharveshar.mnyboxd.ui.navigation.FeaturesRoute> {
+                            io.github.sharveshar.mnyboxd.ui.settings.FeaturesScreen(container.preferences, onBack = { nav.popBackStack() })
                         }
                         composable<CardsRoute> {
                             CardsScreen(
@@ -566,6 +688,49 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 onBack = { nav.popBackStack() },
                                 onSetBudget = { nav.popBackStack(); nav.switchTab(BudgetsRoute) },
                             )
+                        }
+                        composable<AutoBackupRoute> {
+                            AutoBackupScreen(mnyboxdViewModel { c, _ -> AutoBackupViewModel(c) }, onBack = { nav.popBackStack() })
+                        }
+                        composable<FavouritesRoute> {
+                            FavouritesScreen(mnyboxdViewModel { c, _ -> FavouritesViewModel(c.repositories) }, onBack = { nav.popBackStack() })
+                        }
+                        composable<ForecastRoute> {
+                            ForecastScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> ForecastViewModel(c.repositories, c.preferences) },
+                                prefs = container.preferences,
+                                onBack = { nav.popBackStack() },
+                                onRepeating = if (cardsPrefs.has(Feature.REPEATING)) { { nav.navigate(RepeatingRoute) { launchSingleTop = true } } } else null,
+                                onSubscriptions = { nav.navigate(SubscriptionsRoute) { launchSingleTop = true } },
+                            )
+                        }
+                        composable<AffordRoute> {
+                            AffordScreen(
+                                viewModel = mnyboxdViewModel { c, h -> AffordViewModel(c.repositories, c.preferences, h) },
+                                onBack = { nav.popBackStack() },
+                                onForecast = if (cardsPrefs.has(Feature.FORECAST)) { { nav.navigate(ForecastRoute) { launchSingleTop = true } } } else null,
+                                onAdd = { price, category -> openQuickAdd(EntryRoute(amountPaise = price, categoryId = category)) },
+                            )
+                        }
+                        composable<PlacesRoute> {
+                            PlacesScreen(
+                                mnyboxdViewModel { c, h -> PlacesViewModel(c.repositories, h) }, onBack = { nav.popBackStack() },
+                                onOpen = { key, m -> nav.navigate(PlaceRoute(key, m.toString())) { launchSingleTop = true } },
+                            )
+                        }
+                        composable<PlaceRoute> { back ->
+                            val route = back.toRoute<PlaceRoute>()
+                            ProvideNavAnimatedScope(this) {
+                                PlaceScreen(
+                                    mnyboxdViewModel { c, _ -> PlaceViewModel(c.repositories, route.key, java.time.YearMonth.parse(route.month)) },
+                                    onBack = { nav.popBackStack() },
+                                    onOpenTransaction = { nav.navigate(TransactionDetailRoute(it)) },
+                                )
+                            }
+                        }
+                        composable<YearRoute> { back ->
+                            val year = back.toRoute<YearRoute>().year
+                            YearRecapScreen(year, mnyboxdViewModel { c, _ -> YearViewModel(c.repositories, year) }, onBack = { nav.popBackStack() })
                         }
                         composable<GoalsRoute> {
                             GoalsScreen(
@@ -626,6 +791,36 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                                 },
                             )
                         }
+                        composable<RepeatingRoute> {
+                            RepeatingScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> RepeatingViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(RepeatingEditRoute(it)) },
+                                onAdd = { nav.navigate(RepeatingEditRoute()) },
+                            )
+                        }
+                        composable<RepeatingEditRoute> {
+                            RepeatingEditScreen(mnyboxdViewModel { c, h -> RepeatingEditViewModel(c.repositories, h) }, onClose = { nav.popBackStack() })
+                        }
+                        composable<TripsRoute> {
+                            TripsScreen(
+                                viewModel = mnyboxdViewModel { c, _ -> TripsViewModel(c.repositories) },
+                                onBack = { nav.popBackStack() },
+                                onOpen = { nav.navigate(TripDetailRoute(it)) },
+                                onAdd = { nav.navigate(TripEditRoute()) },
+                            )
+                        }
+                        composable<TripDetailRoute> {
+                            TripDetailScreen(
+                                viewModel = mnyboxdViewModel { c, h -> TripDetailViewModel(c.repositories, h) },
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(TripEditRoute(it)) },
+                                onOpenTransaction = { nav.navigate(TransactionDetailRoute(it)) },
+                            )
+                        }
+                        composable<TripEditRoute> {
+                            TripEditScreen(mnyboxdViewModel { c, h -> TripEditViewModel(c.repositories, h) }, onClose = { nav.popBackStack() })
+                        }
                         composable<LoansRoute> {
                             LoansScreen(
                                 viewModel = mnyboxdViewModel { c, _ -> LoansViewModel(c.repositories) },
@@ -677,6 +872,7 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     // after the NavHost, this handler is the one the gesture reaches. It's off when
                     // there's nothing to go back to, so the system's back-to-home animation still runs.
                     BackHandler(enabled = top != null && nav.previousBackStackEntry != null) { nav.popBackStack() }
+                    BackHandler(enabled = backToInsights && top?.destination?.hasRoute(TransactionsRoute::class) == true) { nav.switchTab(InsightsRoute) }
 
                     SnackbarHost(
                         snackbar,
@@ -772,7 +968,7 @@ fun NavGraphBuilder.quickAddDestinations(nav: NavHostController) {
     dialog<EntryRoute>(dialogProperties = sheetDialog) { back ->
         val route = back.toRoute<EntryRoute>()
         EntryScreen(
-            viewModel = mnyboxdViewModel { c, h -> EntryViewModel(c.repositories, c.preferences, h) },
+            viewModel = mnyboxdViewModel { c, h -> EntryViewModel(c.repositories, c.preferences, h, files = c.context as? android.app.Application) },
             startVoice = route.startVoice,
             onClose = { nav.popIfTop(back) },
             onAddAccount = { nav.navigate(AccountEditSheetRoute()) },
@@ -782,7 +978,7 @@ fun NavGraphBuilder.quickAddDestinations(nav: NavHostController) {
         DialogWindowSetup(LocalView.current)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             AccountEditScreen(
-                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }) },
+                viewModel = mnyboxdViewModel { c, h -> AccountEditViewModel(c.repositories, h, c.preferences.preferences.map { it.cardsEnabled }, c.preferences.preferences.map { it.has(Feature.BANK_MESSAGES) }) },
                 onDone = { nav.popIfTop(back) },
                 onDeleted = { nav.popIfTop(back) },
             )

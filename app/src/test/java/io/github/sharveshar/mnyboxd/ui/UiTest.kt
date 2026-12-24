@@ -33,6 +33,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import io.github.sharveshar.mnyboxd.AppContainer
@@ -118,11 +121,17 @@ class UiTest {
      */
     private fun savedPreferences() = runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.preferences.first() } }
 
-    /** Advances the paused test clock in small steps until [condition] holds. */
+    /**
+     * Advances the paused test clock in small steps until [condition] holds. Saving runs on real
+     * background threads, which a slow machine may not have finished when the test clock has
+     * already run [timeoutMs]: it only gives up once that much real time (and then some) has gone too.
+     */
     private fun stepUntil(timeoutMs: Long, condition: () -> Boolean) {
         var waited = 0L
+        val deadline = System.nanoTime() + (timeoutMs + 25_000) * 1_000_000
         while (!condition()) {
-            check(waited < timeoutMs) { "Condition not met within $timeoutMs ms" }
+            check(waited < timeoutMs || System.nanoTime() < deadline) { "Condition not met within $timeoutMs ms" }
+            Thread.sleep(2)
             compose.mainClock.advanceTimeBy(50)
             ShadowLooper.idleMainLooper()
             waited += 50
@@ -152,7 +161,16 @@ class UiTest {
                 MnyboxdTheme { MnyboxdApp(container, emptyFlow()) }
             }
         }
+        // Saved settings are read on another thread, and the splash screen stays until they have been.
+        compose.waitUntil(5_000) { compose.onAllNodes(dockTab("Home")).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+    }
+
+    /** The + is placed once Home has been laid out, which can be a moment after launch. */
+    private fun tapAdd() {
+        val add = hasContentDescription("Add expense")
+        compose.waitUntil(5_000) { compose.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(add).performClick()
     }
 
     @Test fun `bottom navigation reaches every tab`() {
@@ -267,7 +285,7 @@ class UiTest {
 
     @Test fun `quick add saves an expense with the keypad`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("1").performClick()
         compose.onNodeWithContentDescription("2").performClick()
@@ -314,7 +332,7 @@ class UiTest {
 
     @Test fun `add more opens the next entry without waiting for the bill to leave`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         addFiveRupees()
         stepUntil(3_000) { !sheetOpen() }
@@ -333,7 +351,7 @@ class UiTest {
 
     @Test fun `the app stays usable under a bill, and a tap on the bill sends it off early`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         addFiveRupees()
         stepUntil(3_000) { !sheetOpen() }
@@ -355,7 +373,7 @@ class UiTest {
             stepUntil(5_000) { !savedPreferences().billsEnabled }
             compose.onNodeWithContentDescription("Back").performClick()
             onHome()
-            compose.onNodeWithContentDescription("Add expense").performClick()
+            tapAdd()
             compose.waitForIdle()
             addFiveRupees()
             // The quick confirmation in the sheet, and no bill.
@@ -376,9 +394,63 @@ class UiTest {
         }
     }
 
+    private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun `the eye on home covers balances everywhere, and uncovers them`() {
+        try {
+            launchApp()
+            compose.onNodeWithContentDescription("Hide balances").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(savedPreferences().hideBalances)
+            compose.onNode(dockTab("Accounts")).performClick()
+            shown("Net worth")
+            // Net worth, assets, owed on cards, and the Cash account's row.
+            assertEquals(4, compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().size)
+            assertTrue(compose.onAllNodes(hasContentDescription("Cash", substring = true) and hasContentDescription("rupees", substring = true)).fetchSemanticsNodes().isEmpty())
+            compose.onNode(dockTab("Home")).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Show balances").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Balance hidden").fetchSemanticsNodes().isEmpty() }
+        } finally {
+            runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setHideBalances(false) } }
+        }
+    }
+
+    @Test fun `can I afford this answers as a price is typed, and opens quick add with it`() {
+        launchApp()
+        compose.onNode(dockTab("Budgets")).performClick()
+        shown("Overall budget")
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Can I afford this?", substring = true))
+        // Clear of the dock, which floats over the bottom of the list.
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Can I afford this?", substring = true)).performClick()
+        waitFor("Type a price")
+        compose.onNode(hasSetTextAction()).performTextInput("250")
+        // Nothing in the seeded Cash wallet yet.
+        waitFor("Not right now")
+        waitFor("₹250 more than you have")
+        compose.onNodeWithText("I bought it: add").performScrollTo().performClick()
+        compose.waitUntil(5_000) { sheetOpen() }
+        waitFor("₹250")
+        assertTrue(runBlocking { db.transactionDao().getAll() }.isEmpty())
+    }
+
+    @Test fun `bill speed is chosen in settings`() {
+        try {
+            launchApp()
+            compose.onNodeWithContentDescription("Settings").performClick()
+            shown("Print a bill")
+            compose.onNodeWithContentDescription("Printing speed: Fast").performScrollTo().performClick()
+            stepUntil(5_000) { savedPreferences().billSpeed == io.github.sharveshar.mnyboxd.data.prefs.BillSpeed.FAST }
+        } finally {
+            runBlocking(Dispatchers.IO) { withTimeout(5_000) { container.preferences.setBillSpeed(io.github.sharveshar.mnyboxd.data.prefs.BillSpeed.NORMAL) } }
+        }
+    }
+
     @Test fun `quick add validation blocks empty and categoryless entries`() {
         launchApp()
-        compose.onNodeWithContentDescription("Add expense").performClick()
+        tapAdd()
         compose.waitForIdle()
         sheetButton("Add Expense").performClick()
         compose.waitUntil(3_000) { compose.onAllNodesWithText("Enter an amount").fetchSemanticsNodes().isNotEmpty() }

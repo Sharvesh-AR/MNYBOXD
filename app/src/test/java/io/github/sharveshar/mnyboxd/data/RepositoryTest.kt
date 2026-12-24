@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.data
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.HangWatchdog
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.db.TransactionEntity
@@ -31,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -382,6 +384,58 @@ class RepositoryTest {
         }
     }
 
+    private suspend fun digits(id: Long) = accounts.getById(id)?.lastDigits
+
+    @Test fun `an account keeps its last digits and never a whole number`() = runTest {
+        fun input(digits: String?, type: AccountType = AccountType.SAVINGS) = AccountInput("Axis", "Axis Bank", type, 0, null, null, 1, lastDigits = digits)
+        val id = ok(accounts.create(input(" 1234, 567890 ")))
+        assertEquals("1234 567890", digits(id))
+        ok(accounts.update(id, input("4111 1111 1111 1111")))
+        assertEquals("1111", digits(id))
+        ok(accounts.update(id, input("")))
+        assertNull(digits(id))
+        assertEquals("Type at least 3 of the last digits", (accounts.create(input("12")) as WriteResult.Rejected).reason)
+        // Cash has no number.
+        assertNull(digits(ok(accounts.create(input("1234", AccountType.CASH)))))
+    }
+
+    @Test fun `digits learned from messages are added once, the newest kept`() = runTest {
+        accounts.learnDigits(hdfcId, "1234")
+        accounts.learnDigits(hdfcId, "1234")
+        // The same number, with fewer or more of its digits shown.
+        accounts.learnDigits(hdfcId, "234")
+        assertEquals("1234", digits(hdfcId))
+        accounts.learnDigits(hdfcId, "991234")
+        assertEquals("991234", digits(hdfcId))
+        for (d in listOf("2222", "3333", "4444", "5555")) accounts.learnDigits(hdfcId, d)
+        assertEquals("2222 3333 4444 5555", digits(hdfcId))
+        // Nothing to learn, or nowhere to put it.
+        accounts.learnDigits(hdfcId, "xx")
+        accounts.learnDigits(cashId, "1234")
+        accounts.learnDigits(9_999, "1234")
+        assertEquals("2222 3333 4444 5555", digits(hdfcId))
+        assertNull(digits(cashId))
+        assertEquals(10_000_00L, accounts.getById(hdfcId)!!.openingBalancePaise)
+    }
+
+    @Test fun `digits move when the user says a message was about another account`() = runTest {
+        accounts.learnDigits(hdfcId, "1234")
+        accounts.learnDigits(hdfcId, "7777")
+        accounts.learnDigits(sbiId, "1234", insteadOf = hdfcId)
+        assertEquals("7777", digits(hdfcId))
+        assertEquals("1234", digits(sbiId))
+        // Two banks may well have accounts that end the same: without a correction both stay.
+        accounts.learnDigits(hdfcId, "1234")
+        assertEquals("7777 1234", digits(hdfcId))
+        assertEquals("1234", digits(sbiId))
+        accounts.learnDigits(sbiId, "1234", insteadOf = sbiId)
+        assertEquals("1234", digits(sbiId))
+        // A debit card spends from its bank account: choosing the card doesn't take the account's number away.
+        accounts.learnDigits(debitId, "1234", insteadOf = hdfcId)
+        assertEquals("7777 1234", digits(hdfcId))
+        assertNull(digits(debitId))
+    }
+
     @Test fun `reset deletes all financial data and restores exactly the first-run defaults`() = runTest {
         val expense = save(draft(TransactionType.EXPENSE, 500_00, hdfcId, category = foodId, channel = PaymentChannel.UPI))
         save(draft(TransactionType.REFUND, 100_00, hdfcId, category = foodId, refundOf = expense, channel = PaymentChannel.UPI))
@@ -441,5 +495,18 @@ class RepositoryTest {
         assertTrue(result is DeleteResult.HasRefunds)
         assertEquals(null, removed)
         assertEquals(2, db.transactionDao().getAll().size)
+    }
+
+    @Test fun `the notice after a save follows the day months start on`() = runTest {
+        ok(budgets.setLimit(foodId, 1_000_00))
+        fun at(day: String) = java.time.LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        // It's 9 October 2025.
+        val salary = TransactionRepository(db, { zone }, { now }, kotlinx.coroutines.flow.flowOf(MonthStart(25)))
+        suspend fun spend(repo: TransactionRepository, rupees: Long, day: String) =
+            (repo.save(draft(TransactionType.EXPENSE, rupees * 100, cashId, category = foodId, at = at(day)), UUID.randomUUID().toString()) as SaveResult.Saved).alert?.percentUsed
+        assertEquals(null, spend(salary, 700, "2025-09-26"))
+        assertEquals("with the 1st, October has only this", null, spend(txs, 50, "2025-10-01"))
+        assertEquals("26 September is in this month too", 85, spend(salary, 100, "2025-10-09"))
+        assertEquals("26 September isn't", null, spend(txs, 10, "2025-10-09"))
     }
 }

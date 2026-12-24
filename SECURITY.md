@@ -28,8 +28,8 @@ update.
 | Accounts / sign-in | None. No server, no cloud sync, no bank or UPI integration. MNYBOXD never moves money. |
 | Database | Room on **SQLCipher 4.20.0** (AES-256, per-page HMAC). The whole database file is encrypted. |
 | Database key | 256 random bits from `SecureRandom`, wrapped with an **AES-256-GCM key held in Android Keystore** (non-exportable; hardware-backed where the device supports it). Only the wrapped key is written to disk, in `noBackupFilesDir`. Never stored in SharedPreferences, DataStore or source code; never logged. |
-| Preferences | Jetpack DataStore holds only non-sensitive UI settings (theme, last used account id/payment method, onboarding flags). |
-| Backups | Android Auto Backup and device-to-device transfer are **disabled** for all app data. Users create password-encrypted backup files explicitly. |
+| Preferences | Jetpack DataStore holds only non-sensitive UI settings (theme, last used account id/payment method, onboarding flags), and, if automatic backup is on, its password encrypted with a Keystore key (see below). |
+| Backups | Android Auto Backup and device-to-device transfer are **disabled** for all app data. Users create password-encrypted backup files, by hand or with the optional automatic backup, in a folder they pick. |
 | Uninstalling | `hasFragileUserData` makes Android's uninstall dialog offer to keep the app's data (Android 10+). Kept data stays encrypted on the phone, and only MNYBOXD reinstalled with the same signing key can open it. If the user doesn't keep it, everything is deleted. |
 | Exports | Encrypted backup (`.mnyboxd`) or plain CSV (with an explicit warning). Files are written only to locations the user picks with the Storage Access Framework. |
 | Logging | The app never logs. R8 strips `Log.v/d/i` calls from libraries in release builds. No crash-reporting or analytics SDK is included. |
@@ -41,12 +41,16 @@ update.
 
 Accounts (name, optional institution, type, opening balance, optional credit limit, colour),
 categories, budgets and transactions (amount, date, category, account, payment method/app,
-optional note). Money is stored as integer **paise** (`Long`), never floating point.
+optional note, and since 2.15 an optional trip and amount in another currency), savings goals,
+subscriptions, money lent and borrowed (with the friends' shares of a split bill), repeating
+transactions, trips with the exchange rates the user typed, and receipt photos (see below).
+Money is stored as integer **paise** (`Long`), never floating point.
 
 ### What is never stored or requested
 
 Passwords, UPI PINs, OTPs, CVVs, card numbers (full or partial), bank logins, or any identity
-information. The account form explicitly tells users not to enter such data.
+information. The account form explicitly tells users not to enter such data. MNYBOXD's own app-lock
+PIN is kept only as a salted hash (see *App lock*).
 
 ### Database encryption details
 
@@ -63,6 +67,18 @@ information. The account form explicitly tells users not to enter such data.
   non-positive or out-of-range amounts, malformed transfers and debit-card-funded rows.
 * All queries are Room-generated with bound parameters; search text is escaped for `LIKE`.
   No SQL is built by string concatenation.
+
+### Automatic backup (2.16+, off by default)
+
+* Writes the same encrypted file as *Export backup*, every day or week, to one folder the user picks with
+  the Storage Access Framework. MNYBOXD has access to that folder only, and needs no storage permission.
+* The password has to be available without the user, so it is stored encrypted with its own
+  **AES-256-GCM key in Android Keystore** (non-exportable). It is never written in plain text, shown or
+  included in a backup. Someone who controls the unlocked phone's system could use that key, as they
+  could the database key. Turning automatic backup off or resetting MNYBOXD deletes the key.
+* Each file is read back and compared before an older one is deleted. Only files MNYBOXD recorded
+  making are ever deleted, and a phone with no transactions is never backed up over good files.
+* If a sync app copies the folder online, that app's own rules apply; the files stay encrypted.
 
 ### Encrypted backup format
 
@@ -94,18 +110,48 @@ No custom algorithms.
 | Permission | Why | When |
 |---|---|---|
 | `RECORD_AUDIO` | Voice expense entry via Android's `SpeechRecognizer`. | Requested only when the user first taps the microphone, after an in-app explanation. Everything works if it is denied. |
+| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` when Home is opened (at most every 15 minutes) and every ~6 hours in the background for the update notification (2.14.1+; once a day while open before; can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
+| `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
+| `POST_NOTIFICATIONS` | Expense Check-in (2.10+); reminders for subscriptions (2.11+), credit cards (2.14+) and money lent or borrowed (2.19+); repeating transactions and the monthly recap (2.15+); a warning when an automatic backup couldn't be written (2.16+); budget alerts (2.19+). | Expense Check-in: at most one notification a day, about 7 PM, only on a day with no expense recorded. Repeating transactions: what was added that morning, or what waits for a yes. Monthly recap: once, early in the month. Lent & borrowed: about 9 AM the day before a loan is due, and again on the day. Budget alerts: once when a budget reaches 80%, and once when it's used up. All of it is worked out on the phone. Each kind has its own Android notification channel, so any one of them can be switched off in the phone's settings; most also have a switch in MNYBOXD. Android 13+ asks once; Settings never prompts again after a refusal. |
+| `RECEIVE_BOOT_COMPLETED` | Expense Check-in; the morning run (2.15+); the reminders above that wait for a day. | Sets the inexact alarms again after the phone restarts. No exact-alarm permission. |
+| `USE_BIOMETRIC` | App lock (2.15+). | Lets the user unlock with fingerprint or face through Android's own `BiometricPrompt`, if they switch it on. MNYBOXD never sees biometric data. A normal permission: no prompt. |
 
 Library-declared: `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is a signature-level permission
 added by AndroidX Core to protect its own runtime receivers; it grants nothing to other apps.
 
-| `INTERNET` | MNYBOXD's own updates (2.9+). | Reads the latest release from `api.github.com` when Home is opened (at most every 15 minutes) and every ~6 hours in the background for the update notification (2.14.1+; once a day while open before; can be switched off) and when the user taps *Check for updates*. Downloads the APK from GitHub only when the user asks. |
-| `REQUEST_INSTALL_PACKAGES` | Handing a downloaded update to Android's installer. | Android asks the user to allow it once ("Install unknown apps"); the installer then asks again before installing. Only MNYBOXD's own update is ever offered. |
+MNYBOXD does **not** request location, contacts, SMS, phone, camera, storage, overlay, exact-alarm or
+device-admin permissions. A receipt photo is taken by the phone's camera app (`ACTION_IMAGE_CAPTURE`,
+which needs no permission) or picked with Android's photo picker, which hands over only the photos chosen.
 
-| `POST_NOTIFICATIONS` | Expense Check-in (2.10+). | At most one local notification a day, about 7 PM, only on a day with no expense recorded. Android 13+ asks once; Settings never prompts again after a refusal. |
-| `RECEIVE_BOOT_COMPLETED` | Expense Check-in. | Sets its one inexact 7 PM alarm again after the phone restarts. No exact-alarm permission. |
+### App lock (2.15+)
 
-MNYBOXD does **not** request location, contacts, SMS, phone, storage, overlay, exact-alarm or
-device-admin permissions.
+* Optional, off by default. The PIN (4–8 digits, easy ones refused) is never stored: only a salted
+  PBKDF2-HMAC-SHA256 hash (120,000 rounds, 16-byte random salt), compared in constant time, in
+  DataStore. After 5 wrong PINs MNYBOXD waits 30 seconds, doubling up to 15 minutes, and the wait
+  survives restarts.
+* Fingerprint or face (`BIOMETRIC_WEAK`, Android 10+) through the system `BiometricPrompt`.
+  *Forgot PIN?* asks for the phone's own screen lock (`KeyguardManager`) and then lets the user set
+  a new PIN; it never resets data.
+* While locked, MNYBOXD's content is not drawn and is hidden from accessibility services; Quick Add
+  (tile, widgets, shortcuts) is locked too. The lock applies again after the chosen time away
+  (straight away, 30 seconds, 1 or 5 minutes), and always after 10 minutes in the camera,
+  photo picker or file picker that MNYBOXD opened itself.
+* The lock is a privacy screen, not encryption: the data is already encrypted at rest (see below).
+
+### Receipt photos (2.15+)
+
+Kept in MNYBOXD's private files (`files/receipts`), unreadable to other apps, and never in
+Android's backups. Each is shrunk to at most 1600 px and re-encoded as JPEG, which drops EXIF
+metadata such as GPS location and camera details. Photos are included in the encrypted backup
+(newest first, up to 30 MB), deleted with their transaction (tidied when MNYBOXD opens) and by
+*Reset MNYBOXD*. A photo the camera app takes is written to `cache/camera` through the
+`FileProvider` and deleted once copied.
+
+### CSV import (2.15+)
+
+The file is read only after the user picks it (Storage Access Framework), up to 5 MB, entirely on
+the phone. Nothing is added until the user taps *Import*; every row is checked by the same rules as
+a typed transaction.
 
 ### In-app updates
 
@@ -145,22 +191,46 @@ Versions up to 2.6 offered an optional volume-button shortcut as an accessibilit
 separate `MNYBOXD-volume-shortcut.apk` build. It was removed in 2.7, together with that build;
 installing 2.7 over it removes the service.
 
+### Messages the user shares
+
+Since 2.20 the user can share a bank's SMS, or text from its email, to MNYBOXD, and Quick Add opens
+filled in. It needs no permission: MNYBOXD gets the text of the one message shared, and only then.
+
+* Any app can send text this way, so it is treated as untrusted. Only plain text is taken, cut to a
+  fixed length, and nothing in it is opened, followed or run. It can only fill in a form: nothing is
+  saved until the user checks it and taps save, and App lock is asked first when it's on.
+* It is read on the phone, by fixed rules in `domain/message`. Nothing is sent anywhere.
+* The message is shown while Quick Add is open and is never written to the database, a backup or a
+  log. What's saved is what is on the form. A message with a one-time password, or about a payment that
+  failed, is recognised, and Quick Add says above the form that nothing has been paid.
+* To find the right account next time, the account's **last digits** (3 to 6 of them, as the bank prints
+  them) are kept with the account when the user saves. They can be seen, changed and removed on the
+  account's page. A whole card number typed there is cut to its last four before it's stored.
+
 ### Exported components
 
 | Component | Exported | Protection |
 |---|---|---|
-| `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account id; data is ignored. Nothing is ever saved without user confirmation. |
-| `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income; extras and data are ignored. |
+| `MainActivity` | Yes (launcher, through an alias) | Only the app's fixed custom actions are honoured (open Quick Add, voice entry or a tab). Extras are ignored except a positive account, subscription or loan id, which only opens that page; data is ignored. Nothing is ever saved without user confirmation. |
+| `QuickAddActivity` | Yes (also through an alias) | Quick Add pop-up for shortcuts and widgets. Honours only add, speak and add income, and text shared through `ShareMessage` (next row); other extras and data are ignored. |
+| `ShareMessage` (2.20+), an alias of `QuickAddActivity` | Yes | Puts MNYBOXD in the share sheet for plain text (`ACTION_SEND`, `text/plain`), so the user can share a bank's message. See [Messages the user shares](#messages-the-user-shares). Switched off with *Settings → Features → Add from bank messages*, which disables the alias. |
 | `QuickAddTileService` | Yes | Requires `BIND_QUICK_SETTINGS_TILE` (system only). Uses an immutable `PendingIntent`. |
 | `QuickAddLauncherActivity` | Only through its alias, which is **disabled by default** | Optional "Add expense" app-list entry the user can switch on in Settings. No UI; ignores its intent and opens Quick Add. Own empty task affinity. |
-
-The three activity aliases keep the entry-point names from before the app was renamed (listed in
-`StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
-the update. An alias adds no entry point of its own: it opens the activity it names.
 | `androidx.profileinstaller.ProfileInstallReceiver` | Yes (library) | Requires `android.permission.DUMP` (system/shell only). |
 | Room `MultiInstanceInvalidationService`, AndroidX Startup provider | No | Not exported. |
+| `FavouritesWidget` (2.16+) | Yes | Home-screen widget, like the others: receives only the system's widget broadcasts. |
+| `FavouriteAddReceiver` (2.16+) | No | A tap on the Favourites widget, through MNYBOXD's own immutable PendingIntent. Adds that favourite; refuses while App lock is on. |
+| `AutoBackupJob` (2.16+) | No | Runs the automatic backup. Requires `android.permission.BIND_JOB_SERVICE` (system only). |
 | `ExpenseCheckInReceiver` | No | Expense Check-in's alarm and No Spending button (MNYBOXD's own immutable PendingIntents), and the restart, app-update and time-zone broadcasts after which the alarm is set again. |
-| `FileProvider` (`<package>.updates`) | No | Shares only a downloaded update in `cache/updates` with Android's installer, through a one-off read grant. |
+| `SubscriptionReminderReceiver` (2.11+), `LoanReminderReceiver` (2.19+) | No | The payment and Lent & borrowed reminders: each one's own alarm (an immutable PendingIntent), and the restart, app-update and time broadcasts after which it is set again. |
+| `CardReminderReceiver` (2.14+) | No | The same for credit card bills, plus *Mark as paid* on a reminder: MNYBOXD's own immutable PendingIntent, for one card and one statement. |
+| `WidgetRefreshReceiver` | No | Redraws the widgets just after midnight, from MNYBOXD's own alarm. |
+| `DailyWorkReceiver` (2.15+) | No | The 7 AM morning run (repeating transactions, monthly recap) from MNYBOXD's own immutable PendingIntent, and the restart, app-update and time broadcasts after which the alarm is set again. |
+| `FileProvider` (`<package>.updates`) | No | Grants one-off access to three cache folders only: a downloaded update (`cache/updates`) for Android's installer, an empty file in `cache/camera` for the camera app to write a receipt photo into, and the recap picture the user chose to share (`cache/shared`). |
+
+The other three activity aliases keep the entry-point names from before the app was renamed (listed in
+`StableNames.kt`), so the home-screen icon, the "Add expense" setting and pinned shortcuts survive
+the update. An alias adds no entry point of its own: it opens the activity it names.
 
 ## Voice input and privacy
 
@@ -211,8 +281,8 @@ and review the diff before committing.
 
 ## Known limitations
 
-* **No app lock.** Anyone who can unlock your phone can open MNYBOXD. Use a strong device lock;
-  biometric app lock is on the roadmap.
+* **App lock is optional.** Until you switch it on, anyone who can unlock your phone can open MNYBOXD.
+  Use a strong device lock too.
 * **Key loss means data loss.** If Android Keystore loses the key (some factory resets or OEM
   issues) or the app is uninstalled without keeping its data, local data is unrecoverable. Keep
   encrypted backups.

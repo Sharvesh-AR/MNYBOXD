@@ -150,6 +150,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.data.prefs.Feature
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.PaymentProvider
@@ -178,7 +180,16 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION }
+private enum class Popup { NONE, CATEGORIES, DATE, ACCOUNT, TO_ACCOUNT, VOICE_DISCLOSURE, VOICE, PERMISSION, REPEAT, SPLIT, TRIP, CURRENCY, RECEIPTS, FAVOURITE }
+
+private fun Extra.popup(): Popup = when (this) {
+    Extra.REPEAT -> Popup.REPEAT
+    Extra.SPLIT -> Popup.SPLIT
+    Extra.TRIP -> Popup.TRIP
+    Extra.CURRENCY -> Popup.CURRENCY
+    Extra.RECEIPTS -> Popup.RECEIPTS
+    Extra.FAVOURITE -> Popup.FAVOURITE
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -203,6 +214,7 @@ fun EntryScreen(
     val micAnchor = rememberOriginAnchor()
     val categoryAnchor = rememberOriginAnchor()
     val dateAnchor = rememberOriginAnchor()
+    val extraAnchors = Extra.entries.associateWith { rememberOriginAnchor() }
     val accountAnchor = rememberOriginAnchor()
     val toAccountAnchor = rememberOriginAnchor()
 
@@ -274,7 +286,7 @@ fun EntryScreen(
                     )
                     if (e.bill != null && printer != null) {
                         // The bill prints over the app itself, so the sheet can go straight away.
-                        printer.print(e.bill, words.spoken, e.alert)
+                        printer.print(e.bill, words.spoken, e.alert, e.pace)
                         sheet.close()
                     } else {
                         moment = words
@@ -339,12 +351,40 @@ fun EntryScreen(
                 }
 
                 // --- Amount + when ---------------------------------------------------------------
+                val currency = f.foreignCurrency?.takeIf { f.inCurrency }
                 AmountDisplay(
-                    f.amount.display(),
-                    f.amount.text.isEmpty(),
+                    f.keypad.display(),
+                    f.keypad.text.isEmpty(),
                     f.type,
                     compact = compact,
+                    sum = f.keypad.sumDisplay(),
+                    symbol = currency?.let { io.github.sharveshar.mnyboxd.domain.currency.Currencies.find(it)?.symbol ?: it } ?: "₹",
                 )
+                // Paying in another currency: what it is in rupees, and at what rate.
+                if (currency != null) {
+                    Text(
+                        when {
+                            io.github.sharveshar.mnyboxd.domain.currency.Currencies.parseRate(f.rateText) == null -> "Tap $currency below to type the rate in rupees"
+                            f.amount.paise != null -> "= ${Money.format(f.amount.paise!!)} at ₹${f.rateText} per $currency"
+                            else -> "At ₹${f.rateText} per $currency"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Mnyboxd.colors.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
+                    )
+                }
+                // Splitting: what the user's own part is.
+                if (f.splitting) {
+                    val mine = f.myShare()
+                    Text(
+                        if (mine != null) "Your share ${Money.format(mine)} · split ${f.split.size + 1} ways" else "Check the split",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (mine != null) Mnyboxd.colors.muted else Mnyboxd.colors.negative,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter),
+                    )
+                }
                 val errorText = state.errors.firstOrNull()?.message
                 AnimatedVisibility(errorText != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Text(
@@ -386,6 +426,14 @@ fun EntryScreen(
                         VoiceBanner(f.voiceTranscript.orEmpty(), f.voiceIssues.map { it.message }, onDismiss = viewModel::dismissVoiceBanner)
                     }
 
+                    AnimatedVisibility(f.message != null) { MessageStrip(f, onDismiss = viewModel::dismissMessage) }
+
+                    FavouritesRow(
+                        state, enabled = saved == null && !state.saving,
+                        onAdd = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); viewModel.addFavourite(it) },
+                        onFill = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.fillFrom(it) },
+                    )
+
                     if (f.type != TransactionType.TRANSFER) {
                         CategoryTiles(
                             categories = state.categories,
@@ -394,6 +442,14 @@ fun EntryScreen(
                             onMore = { popup = Popup.CATEGORIES },
                             moreAnchor = categoryAnchor,
                         )
+                        AnimatedVisibility(f.categoryGuessed) {
+                            Text(
+                                "${state.categories.firstOrNull { it.id == f.categoryId }?.name.orEmpty()}: picked from your note. Tap another to change it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Mnyboxd.colors.muted,
+                                modifier = Modifier.padding(horizontal = Space.gutter).semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
                     }
 
                     // Account, date and the optional details: clean rows, each opening its choice.
@@ -446,6 +502,7 @@ fun EntryScreen(
                             modifier = Modifier.padding(horizontal = Space.gutter),
                         )
                     }
+                    EntryExtrasRow(state, extraAnchors) { popup = it.popup() }
                     AnimatedVisibility(moreState, enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = 500f)), exit = fadeOut(tween(120)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f))) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.sm + Space.xxs)) {
                             if (methods) {
@@ -466,6 +523,8 @@ fun EntryScreen(
                                     }
                                 }
                             }
+                            // Above the field, where the keyboard can't cover them.
+                            if (state.hasNotes) NoteSuggestionsRow(state.noteSuggestions, viewModel::setNote)
                             OutlinedTextField(
                                 value = f.note,
                                 onValueChange = viewModel::setNote,
@@ -504,6 +563,10 @@ fun EntryScreen(
                         onDecimal = viewModel::decimal,
                         onBackspace = viewModel::backspace,
                         onClear = viewModel::clearAmount,
+                        calculator = Feature.CALCULATOR in state.features,
+                        onOperator = viewModel::operator,
+                        onEquals = viewModel::equalsKey,
+                        canEquals = f.keypad.isSum,
                     )
                 }
                 Spacer(Modifier.height(Space.sm))
@@ -564,6 +627,12 @@ fun EntryScreen(
         onNew = { popup = Popup.NONE; onAddAccount() },
         onDismiss = { popup = Popup.NONE },
     )
+    RepeatPopup(popup == Popup.REPEAT, extraAnchors.getValue(Extra.REPEAT), state, onPick = viewModel::setRepeat, onDismiss = { popup = Popup.NONE })
+    SplitPopup(popup == Popup.SPLIT, extraAnchors.getValue(Extra.SPLIT), state, viewModel, onDismiss = { popup = Popup.NONE })
+    TripPopup(popup == Popup.TRIP, extraAnchors.getValue(Extra.TRIP), state, onPick = { viewModel.setTrip(it); popup = Popup.NONE }, onDismiss = { popup = Popup.NONE })
+    CurrencyPopup(popup == Popup.CURRENCY, extraAnchors.getValue(Extra.CURRENCY), state, viewModel, onDismiss = { popup = Popup.NONE })
+    ReceiptsPopup(popup == Popup.RECEIPTS, extraAnchors.getValue(Extra.RECEIPTS), state, viewModel, onDismiss = { popup = Popup.NONE })
+    FavouritePopup(popup == Popup.FAVOURITE, extraAnchors.getValue(Extra.FAVOURITE), state, onSet = viewModel::setFavourite, onDismiss = { popup = Popup.NONE })
     DateTimePopup(
         visible = popup == Popup.DATE,
         anchor = dateAnchor,
@@ -827,6 +896,7 @@ private fun AccountPickerPopup(
                     Column(Modifier.weight(1f)) {
                         Text(a.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         AnimatedMoney(
+                            isBalance = true,
                             paise = if (isCard) a.outstandingPaise else a.balancePaise,
                             style = MaterialTheme.typography.bodySmall,
                             color = when {
@@ -864,11 +934,27 @@ private fun FieldLabel(text: String) {
 }
 
 @Composable
-private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier) {
+private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, compact: Boolean, modifier: Modifier = Modifier, sum: String = "", symbol: String = "₹") {
     val color = when {
         empty -> Mnyboxd.colors.muted.copy(alpha = 0.6f)
         type == TransactionType.INCOME || type == TransactionType.REFUND -> Mnyboxd.colors.positive
         else -> MaterialTheme.colorScheme.onSurface
+    }
+    // A sum typed with the calculator keys, above its result: "1,200 + 45 × 2 =".
+    AnimatedVisibility(sum.isNotEmpty(), enter = fadeIn(tween(140)) + expandVertically(), exit = fadeOut(tween(100)) + shrinkVertically()) {
+        Text(
+            "$sum =",
+            style = MaterialTheme.typography.titleMedium,
+            color = Mnyboxd.colors.muted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.gutter)
+                .padding(top = Space.xs)
+                .semantics { contentDescription = "Sum: " + sum.replace("×", "times").replace("÷", "divided by").replace("−", "minus").replace("+", "plus") },
+        )
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = if (compact) Space.xs else Space.sm), contentAlignment = Alignment.Center) {
         // Shrink the type for long amounts so nothing is ever clipped.
@@ -882,11 +968,11 @@ private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, c
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier.semantics(mergeDescendants = true) {
-                contentDescription = if (empty) "Amount, empty" else "Amount ${spokenAmount(Money.parseRupees(text) ?: 0)}"
+                contentDescription = if (empty) "Amount, empty" else if (symbol != "₹") "Amount $text $symbol" else "Amount ${spokenAmount(Money.parseRupees(text) ?: 0)}"
                 liveRegion = LiveRegionMode.Polite
             },
         ) {
-            Text("₹", style = style.copy(fontSize = size * 0.7f), color = if (empty) Mnyboxd.colors.muted else color)
+            Text(symbol, style = style.copy(fontSize = size * (if (symbol.length > 1) 0.45f else 0.7f)), color = if (empty) Mnyboxd.colors.muted else color)
             Spacer(Modifier.width(Space.xs))
             TypingAmount(text, empty = empty, style = style, color = color, caretColor = MaterialTheme.colorScheme.primary)
         }
@@ -895,10 +981,59 @@ private fun AmountDisplay(text: String, empty: Boolean, type: TransactionType, c
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Keypad(keyHeight: androidx.compose.ui.unit.Dp, onDigit: (Char) -> Unit, onDecimal: () -> Unit, onBackspace: () -> Unit, onClear: () -> Unit) {
+private fun Keypad(
+    keyHeight: androidx.compose.ui.unit.Dp,
+    onDigit: (Char) -> Unit,
+    onDecimal: () -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    calculator: Boolean = false,
+    onOperator: (Char) -> Unit = {},
+    onEquals: () -> Unit = {},
+    canEquals: Boolean = false,
+) {
     val haptics = LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            // The calculator row: lighter and shorter than the digits, so the digits stay the main thing.
+            if (calculator) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    listOf('/', '*', '-', '+', '=').forEach { k ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val isEquals = k == '='
+                        val enabled = !isEquals || canEquals
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(keyHeight * 0.74f)
+                                .pressScale(interaction, 0.92f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isEquals && canEquals) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Mnyboxd.colors.card.copy(alpha = 0.6f))
+                                .combinedClickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    enabled = enabled,
+                                    role = Role.Button,
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+                                    if (isEquals) onEquals() else onOperator(k)
+                                }
+                                .semantics { contentDescription = if (isEquals) "Equals" else io.github.sharveshar.mnyboxd.core.money.Calculator.spoken(k) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (isEquals) "=" else io.github.sharveshar.mnyboxd.core.money.Calculator.symbol(k),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = when {
+                                    isEquals && canEquals -> MaterialTheme.colorScheme.primary
+                                    isEquals -> Mnyboxd.colors.muted.copy(alpha = 0.5f)
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             listOf(listOf('1', '2', '3'), listOf('4', '5', '6'), listOf('7', '8', '9'), listOf('.', '0', '<')).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     row.forEach { k ->
@@ -970,13 +1105,8 @@ private fun VoiceBanner(transcript: String, issues: List<String>, onDismiss: () 
  */
 @Composable
 internal fun BudgetAlertText(a: io.github.sharveshar.mnyboxd.data.repo.BudgetAlert) {
-    val who = when {
-        a.categoryName == null -> io.github.sharveshar.mnyboxd.ui.budgets.BudgetWords.title(a.period)
-        a.period == io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod.MONTHLY -> "${a.categoryName} budget"
-        else -> "${a.period.label} ${a.categoryName} budget"
-    }
     Text(
-        if (a.level == BudgetLevel.EXCEEDED) "$who is used up (${a.percentUsed}%)" else "$who is ${a.percentUsed}% used",
+        io.github.sharveshar.mnyboxd.ui.budgets.BudgetWords.reached(a.categoryName, a.period, a.level, a.percentUsed),
         color = if (a.level == BudgetLevel.EXCEEDED) Mnyboxd.colors.negative else Mnyboxd.colors.warning,
         style = MaterialTheme.typography.bodyMedium,
         textAlign = TextAlign.Center,

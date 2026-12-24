@@ -7,17 +7,20 @@
     python3 tools/readme_images.py /tmp/shots
 
 Writes docs/screenshots: every screen with rounded corners and a thin edge that shows on GitHub's
-light and dark pages, the four widgets in one picture, and the bill animation.
+light and dark pages, the five widgets in one picture, and the bill animation.
 """
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-SCREENS = [
-    "home", "quick-add", "activity", "accounts", "budgets", "safe-to-spend",
-    "goals", "subscriptions", "loans", "insights", "home-light",
-]
+# Each picture in docs/screenshots, and the capture it's made from when that has another name.
+SCREENS = {
+    "home": None, "quick-add": "favourites-quick-add", "bank-message": None, "select-many": None,
+    "activity": None, "accounts": None, "budgets": None, "safe-to-spend": None, "insights": None,
+    "calendar": None, "places": None, "year": "year-3", "afford": None, "forecast": None, "goals": None,
+    "subscriptions": None, "loans": None, "cards": None, "trip": None, "home-light": None,
+}
 WIDTH = 480
 RADIUS = 40
 EDGE = (128, 128, 134, 110)
@@ -43,13 +46,14 @@ def rounded(image, width=WIDTH, radius=RADIUS):
 
 
 def widgets(shots):
-    """All four widgets, two by two, on a clear background."""
-    tiles = [Image.open(shots / f"widget-{n}.png").convert("RGBA") for n in ("quick_add", "monthly", "add_income", "trend")]
+    """All five widgets, two by two and one below, on a clear background."""
+    tiles = [Image.open(shots / f"widget-{n}.png").convert("RGBA") for n in ("quick_add", "monthly", "add_income", "trend", "favourites")]
     w, h = tiles[0].size
     gap = 24
-    sheet = Image.new("RGBA", (2 * w + gap, 2 * h + gap), (0, 0, 0, 0))
+    sheet = Image.new("RGBA", (2 * w + gap, 3 * h + 2 * gap), (0, 0, 0, 0))
     for i, tile in enumerate(tiles):
-        sheet.paste(tile, ((i % 2) * (w + gap), (i // 2) * (h + gap)))
+        x = (w + gap) // 2 if i == 4 else (i % 2) * (w + gap)
+        sheet.paste(tile, (x, (i // 2) * (h + gap)))
     return sheet
 
 
@@ -75,8 +79,8 @@ def main():
     shots = Path(sys.argv[1])
     out = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
     out.mkdir(parents=True, exist_ok=True)
-    for name in SCREENS:
-        rounded(Image.open(shots / f"{name}.png")).save(out / f"{name}.png", optimize=True)
+    for name, capture in SCREENS.items():
+        rounded(Image.open(shots / f"{capture or name}.png")).save(out / f"{name}.png", optimize=True)
     widgets(shots).save(out / "widgets.png", optimize=True)
     bill(shots, out)
 

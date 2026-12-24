@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.data
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.HangWatchdog
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.repo.AccountInput
@@ -68,7 +69,7 @@ class SafeToSpendReportTest {
     @After fun tearDown() = db.close()
 
     private suspend fun report(on: LocalDate = today): SafeToSpendReport =
-        budgets.observeBook().first().safeToSpend(txs.observeSpendRecords(safeToSpendRange(on, zone)).first(), on, zone)
+        budgets.observeBook().first().safeToSpend(txs.observeSpendRecords(safeToSpendRange(on, zone, MonthStart.FIRST)).first(), on, zone, MonthStart.FIRST)
 
     private suspend fun save(type: TransactionType, paise: Long, category: Long?, to: Long? = null, day: LocalDate = today, refundOf: Long? = null): Long {
         val at = day.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()

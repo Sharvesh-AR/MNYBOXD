@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -26,27 +27,29 @@ object BudgetWindows {
     val WEEK_START: DayOfWeek = DayOfWeek.MONDAY
 
     /** The [period] window that contains [date]: that day, its week, or its month. */
-    fun of(period: BudgetPeriod, date: LocalDate): BudgetWindow = when (period) {
+    fun of(period: BudgetPeriod, date: LocalDate, start: MonthStart): BudgetWindow = when (period) {
         BudgetPeriod.DAILY -> BudgetWindow(date, 1)
         BudgetPeriod.WEEKLY -> BudgetWindow(date.with(TemporalAdjusters.previousOrSame(WEEK_START)), 7)
-        BudgetPeriod.MONTHLY -> BudgetWindow(date.withDayOfMonth(1), date.lengthOfMonth())
+        BudgetPeriod.MONTHLY -> month(start.monthOf(date), start)
     }
 
+    fun month(month: YearMonth, start: MonthStart) = BudgetWindow(start.first(month), start.days(month))
+
     /** Every [period] window that touches [month], in order: its days, its weeks (the first and last may spill over), or the month. */
-    fun inMonth(period: BudgetPeriod, month: YearMonth): List<BudgetWindow> {
-        val last = month.atEndOfMonth()
-        return generateSequence(of(period, month.atDay(1))) { of(period, it.end) }
+    fun inMonth(period: BudgetPeriod, month: YearMonth, start: MonthStart): List<BudgetWindow> {
+        val last = start.last(month)
+        return generateSequence(of(period, start.first(month), start)) { of(period, it.end, start) }
             .takeWhile { !it.start.isAfter(last) }
             .toList()
     }
 
     /**
      * The days to load to show any budget in [month]: the month itself plus the ends of the weeks
-     * at either side of it, Monday before the 1st to Sunday after the last day.
+     * at either side of it, Monday before the first day to Sunday after the last.
      */
-    fun around(month: YearMonth): BudgetWindow {
-        val first = of(BudgetPeriod.WEEKLY, month.atDay(1))
-        val last = of(BudgetPeriod.WEEKLY, month.atEndOfMonth())
+    fun around(month: YearMonth, start: MonthStart): BudgetWindow {
+        val first = of(BudgetPeriod.WEEKLY, start.first(month), start)
+        val last = of(BudgetPeriod.WEEKLY, start.last(month), start)
         return BudgetWindow(first.start, ChronoUnit.DAYS.between(first.start, last.end).toInt())
     }
 }
@@ -111,19 +114,19 @@ object BudgetMath {
     fun status(limitPaise: Long, spentPaise: Long) = BudgetStatus(limitPaise, maxOf(0L, spentPaise))
 
     /** [limitPaise] per [period] in [month], seen on [today], from the spending in [spend]. */
-    fun view(period: BudgetPeriod, limitPaise: Long, month: YearMonth, today: LocalDate, spend: DailySpend): BudgetView {
+    fun view(period: BudgetPeriod, limitPaise: Long, month: YearMonth, today: LocalDate, spend: DailySpend, start: MonthStart): BudgetView {
         if (period == BudgetPeriod.MONTHLY) {
-            return BudgetView.Live(period, limitPaise, status(limitPaise, spend.on(BudgetWindow(month.atDay(1), month.lengthOfMonth()))))
+            return BudgetView.Live(period, limitPaise, status(limitPaise, spend.on(BudgetWindows.month(month, start))))
         }
-        val current = YearMonth.from(today)
-        val windows = BudgetWindows.inMonth(period, month)
+        val current = start.monthOf(today)
+        val windows = BudgetWindows.inMonth(period, month, start)
         return when {
             month.isAfter(current) -> BudgetView.Upcoming(period, limitPaise)
             month.isBefore(current) -> BudgetView.Past(period, limitPaise, windows.map { status(limitPaise, spend.on(it)).level })
             else -> BudgetView.Live(
                 period,
                 limitPaise,
-                status(limitPaise, spend.on(BudgetWindows.of(period, today))),
+                status(limitPaise, spend.on(BudgetWindows.of(period, today, start))),
                 windows.map { w -> if (w.start.isAfter(today)) null else status(limitPaise, spend.on(w)).level },
             )
         }
@@ -133,8 +136,8 @@ object BudgetMath {
      * Roughly what [limitPaise] per [period] adds up to over [month] (a weekly limit counts the
      * month's days as sevenths of a week), rounded to the rupee. A sanity check while typing.
      */
-    fun monthEquivalent(period: BudgetPeriod, limitPaise: Long, month: YearMonth): Long {
-        val days = month.lengthOfMonth().toLong()
+    fun monthEquivalent(period: BudgetPeriod, limitPaise: Long, month: YearMonth, start: MonthStart): Long {
+        val days = start.days(month).toLong()
         val paise = when (period) {
             BudgetPeriod.DAILY -> Math.multiplyExact(limitPaise, days)
             BudgetPeriod.WEEKLY -> Math.multiplyExact(limitPaise, days) / 7
