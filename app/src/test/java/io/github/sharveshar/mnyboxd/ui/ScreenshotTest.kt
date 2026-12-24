@@ -8,11 +8,15 @@ import androidx.activity.ComponentActivity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.view.View.MeasureSpec
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -46,18 +57,25 @@ import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.repo.GoalInput
 import io.github.sharveshar.mnyboxd.data.repo.LoanInput
+import io.github.sharveshar.mnyboxd.data.repo.RecurringInput
 import io.github.sharveshar.mnyboxd.data.repo.SaveResult
 import io.github.sharveshar.mnyboxd.data.repo.SubscriptionInput
 import io.github.sharveshar.mnyboxd.data.repo.WriteResult
 import io.github.sharveshar.mnyboxd.data.testDatabase
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionDraft
 import io.github.sharveshar.mnyboxd.domain.model.BillingFrequency
+import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
 import io.github.sharveshar.mnyboxd.domain.model.LoanKind
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
+import io.github.sharveshar.mnyboxd.domain.model.RepeatEvery
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.security.AppLock
 import io.github.sharveshar.mnyboxd.ui.entry.EntryScreen
 import io.github.sharveshar.mnyboxd.ui.entry.EntryViewModel
+import io.github.sharveshar.mnyboxd.ui.lock.AppLockGate
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
+import io.github.sharveshar.mnyboxd.ui.settings.CsvImportScreen
+import io.github.sharveshar.mnyboxd.ui.settings.CsvImportViewModel
 import io.github.sharveshar.mnyboxd.ui.theme.MnyboxdTheme
 import io.github.sharveshar.mnyboxd.ui.theme.Palettes
 import io.github.sharveshar.mnyboxd.widget.WidgetKind
@@ -96,9 +114,12 @@ class ScreenshotTest {
 
     private var dark by mutableStateOf(true)
 
-    /** Quick Add is a dialog window, which Robolectric can't capture, so its picture shows the same screen in the activity. */
+    /** Quick Add over the app with an [entry] of our own, so it can be filled in from a message or without typing. */
     private var sheet by mutableStateOf(false)
     private var entry: EntryViewModel? = null
+
+    /** A screen drawn over the app: the lock, or one that first needs a file from outside MNYBOXD. */
+    private var over by mutableStateOf<(@Composable () -> Unit)?>(null)
 
     private fun outputDir(): File {
         val dir = System.getenv("MNYBOXD_SCREENSHOT_DIR")
@@ -161,6 +182,7 @@ class ScreenshotTest {
                 Box {
                     MnyboxdApp(container, emptyFlow())
                     if (sheet) EntryScreen(entry!!, startVoice = false, onClose = { sheet = false }, onAddAccount = {})
+                    over?.invoke()
                 }
             }
         }
@@ -300,6 +322,7 @@ class ScreenshotTest {
         entry = EntryViewModel(container.repositories, container.preferences, SavedStateHandle())
         sheet = true
         settle()
+        for (d in "120") entry!!.digit(d)
         compose.onAllNodesWithText("Details").onLast().performScrollTo().performClick(); settle()
         compose.onAllNodesWithText("Add a note").onLast().performScrollTo().performTextInput("m"); shot("note-suggestions")
         closeApp(db)
@@ -431,6 +454,138 @@ class ScreenshotTest {
             row("Favourites"); shot("favourites")
         } finally {
             runBlocking(kotlinx.coroutines.Dispatchers.IO) { container.preferences.clearAutoBackup() }
+        }
+        closeApp(db)
+    }
+
+    /** Categories and merging, what repeats, splitting, other dates and months, fixing a balance, a statement and the lock. */
+    @Test fun captureTheRest() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        val repos = container.repositories
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val today = LocalDate.now()
+        val accounts = runBlocking { repos.accounts.observeWithBalances().first().associate { it.account.name to it.account.id } }
+        val hdfc = accounts.getValue("HDFC Savings")
+        runBlocking {
+            val categories = repos.categories.observeAll().first().associate { it.key to it.id }
+            fun ok(r: WriteResult) = (r as WriteResult.Ok).id
+
+            // A category that means the same as another, next to it.
+            val snacks = ok(repos.categories.create("Snacks", CategoryKind.EXPENSE, "snacks", 1))
+            val order = repos.categories.observeAll().first().filter { it.kind == CategoryKind.EXPENSE && !it.archived && it.id != snacks }.sortedBy { it.sortOrder }.map { it.id }
+            repos.categories.reorder(CategoryKind.EXPENSE, order.take(1) + snacks + order.drop(1))
+            for ((i, what) in listOf("Samosa", "Ice cream", "Biscuits", "Bhel puri", "Popcorn", "Juice").withIndex()) {
+                val at = today.minusDays(3L * i + 1).atTime(17, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val draft = TransactionDraft(TransactionType.EXPENSE, (40 + 15L * i) * 100, hdfc, null, snacks, PaymentChannel.UPI, null, null, what, at)
+                check(repos.transactions.save(draft, "readme-snack-$i") is SaveResult.Saved)
+            }
+
+            val next = today.plusMonths(1)
+            suspend fun repeats(name: String, paise: Long, key: String, every: RepeatEvery, on: LocalDate, type: TransactionType = TransactionType.EXPENSE, asks: Boolean = false) =
+                ok(repos.recurring.create(RecurringInput(type, paise, if (type == TransactionType.INCOME) accounts.getValue("SBI Salary") else hdfc, categoryId = categories.getValue(key), description = name, every = every, start = on, autoAdd = !asks)))
+            repeats("Salary", 92_000_00, "salary", RepeatEvery.MONTHLY, next.withDayOfMonth(1), TransactionType.INCOME)
+            repeats("Rent", 18_000_00, "rent", RepeatEvery.MONTHLY, next.withDayOfMonth(2))
+            repeats("House help", 3_500_00, "bills", RepeatEvery.MONTHLY, next.withDayOfMonth(5))
+            repeats("Gym", 1_500_00, "health", RepeatEvery.MONTHLY, next.withDayOfMonth(7), asks = true)
+            repeats("Vegetables", 360_00, "groceries", RepeatEvery.WEEKLY, today.plusDays(3))
+            repeats("Bike insurance", 2_400_00, "transport", RepeatEvery.YEARLY, today.plusDays(68))
+        }
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        fun back() { compose.onNodeWithContentDescription("Back").performClick(); settle() }
+        val clickable = hasClickAction()
+        val inPopup = hasAnyAncestor(isDialog())
+        fun tap(what: SemanticsMatcher) { compose.onAllNodes(what and clickable).onFirst().performClick(); settle() }
+        fun setting(name: String) { compose.onAllNodes(hasText(name) and clickable).onFirst().performScrollTo().performClick(); settle() }
+        try {
+            settle()
+            tap(hasContentDescription("Hide balances")); shot("hidden"); tap(hasContentDescription("Show balances"))
+
+            compose.onNode(tab("Insights")).performClick(); shot("recap")
+            tap(hasText("Choose dates"))
+            val spoken = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy")
+            for (day in listOf(maxOf(today.withDayOfMonth(1), today.minusDays(17)), maxOf(today.withDayOfMonth(1), today.minusDays(4)))) tap(hasContentDescription(day.format(spoken)) and inPopup)
+            shot("dates"); tap(hasText("Cancel") and inPopup)
+
+            compose.onNode(tab("Activity")).performClick(); settle()
+            compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("petrol"); shot("search")
+
+            compose.onNode(tab("Accounts")).performClick(); settle()
+            tap(hasContentDescription("HDFC Savings", substring = true))
+            tap(hasText("Fix balance"))
+            compose.onNode(hasSetTextAction() and inPopup).performTextInput("14200"); shot("fix-balance")
+            tap(hasText("Cancel") and inPopup); back()
+
+            compose.onNode(tab("Budgets")).performClick(); settle()
+            val repeating = hasContentDescription("Repeating transactions, ", substring = true) and clickable
+            compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(repeating)
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+            settle()
+            tap(repeating); shot("repeating"); back()
+
+            // As on a phone with a screen lock and a fingerprint, with notifications, App lock and Automatic backup switched on.
+            org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+            org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+            org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowBiometricManager>(context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)).setCanAuthenticate(true)
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                container.preferences.setAppLockPin(AppLock.hash("2580"))
+                container.preferences.setBackupPassword("x"); container.preferences.setBackupFolder("content://none/tree/x", "MNYBOXD backups")
+                container.preferences.setBackupDone(System.currentTimeMillis(), "f", emptyList(), saved = true)
+            }
+            compose.onNode(tab("Home")).performClick(); settle()
+            tap(hasContentDescription("Settings"))
+            val privacy = compose.onNodeWithText("Privacy").performScrollTo()
+            val by = privacy.fetchSemanticsNode().boundsInRoot.top - compose.onRoot().fetchSemanticsNode().size.height * 0.08f
+            compose.onAllNodes(hasScrollAction()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, by) }
+            shot("privacy")
+            setting("Month starts on")
+            tap(hasContentDescription("The 25th") and inPopup); shot("month-start"); tap(hasText("Cancel") and inPopup)
+            setting("Features"); shot("features"); back()
+            setting("Themes"); shot("themes"); back()
+            setting("Categories"); shot("categories")
+            tap(hasText("Snacks"))
+            compose.onNodeWithText("Merge into another category").performScrollTo().performClick(); settle()
+            tap(hasText("Food & Dining") and inPopup); shot("merge")
+            tap(hasText("Merge") and inPopup)
+
+            entry = EntryViewModel(repos, container.preferences, SavedStateHandle())
+            sheet = true
+            settle()
+            for (d in "2400") entry!!.digit(d)
+            compose.onAllNodesWithText("Food & Dining").onLast().performClick(); settle()
+            compose.onAllNodesWithText("Split").onLast().performClick(); settle()
+            for (friend in listOf("Arjun", "Meera")) entry!!.addFriend(friend)
+            shot("split"); tap(hasText("Done") and inPopup)
+            sheet = false
+
+            val statement = Uri.parse("content://statements/latest")
+            val day = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy")
+            val lines = listOf(
+                "Salary" to 92_000, "Rent" to -18_000, "UPI Fresh Mart" to -1_284, "Electricity board" to -1_640, "UPI Metro recharge" to -500,
+                "UPI Corner bakery" to -215, "Card City pharmacy" to -742, "UPI Book shop" to -899, "Fuel station" to -2_100, "UPI Tea stall" to -40,
+            ).mapIndexed { i, (what, rupees) -> "${today.minusDays(2L * i + 1).format(day)},$what,${if (rupees < 0) "${-rupees}.00" else ""},${if (rupees > 0) "$rupees.00" else ""}" }
+            org.robolectric.Shadows.shadowOf(context.contentResolver).apply {
+                registerInputStream(statement, (listOf("Date,Narration,Withdrawal Amt.,Deposit Amt.") + lines).joinToString("\n").byteInputStream())
+                setCursor(statement, org.robolectric.fakes.RoboCursor().apply { setColumnNames(listOf(android.provider.OpenableColumns.DISPLAY_NAME)); setResults(arrayOf(arrayOf<Any>("Bank statement.csv"))) })
+            }
+            val csv = CsvImportViewModel(repos)
+            // On the app's own surface, which sets the text's colour.
+            over = { Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) { CsvImportScreen(csv, onBack = {}) } }
+            settle()
+            csv.setAccount(hdfc)
+            csv.open(context, statement); shot("csv-import")
+
+            container.lock.lockNow()
+            over = { AppLockGate(container) {} }
+            settle()
+            for (d in "25") compose.onAllNodes(hasContentDescription("$d") and clickable).onLast().performClick()
+            // In Mono Dark, "Enter your PIN" has no colour of its own yet and comes out black on black.
+            dark = false; shot("app-lock"); dark = true
+        } finally {
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                container.preferences.setAppLockPin(null); container.preferences.setHideBalances(false); container.preferences.clearAutoBackup()
+            }
         }
         closeApp(db)
     }
