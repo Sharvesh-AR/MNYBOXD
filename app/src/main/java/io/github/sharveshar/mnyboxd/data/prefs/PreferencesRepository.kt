@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.sharveshar.mnyboxd.AppTab
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.cards.CardAlertSettings
 import io.github.sharveshar.mnyboxd.domain.cards.CardRules
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
@@ -94,6 +95,8 @@ data class UserPreferences(
     val budgetAlerts: Boolean = true,
     /** The highest level each budget was seen at (BudgetSeen), so nothing is announced twice. */
     val budgetSeen: String? = null,
+    /** Settings → Month starts on: the 1st, or the day the salary arrives. */
+    val monthStart: MonthStart = MonthStart.FIRST,
     /** Lent & borrowed: a reminder the day before a loan is due, and on the day. */
     val loanReminders: Boolean = true,
     /** The latest reminder sent for each loan (LoanReminded). */
@@ -196,6 +199,7 @@ class PreferencesRepository(private val context: Context) {
         val checkInHandledDay = stringPreferencesKey("checkin_handled_day")
         val budgetAlerts = booleanPreferencesKey("budget_alerts")
         val budgetSeen = stringPreferencesKey("budget_alerts_seen")
+        val monthStart = intPreferencesKey("month_start")
         val loanReminders = booleanPreferencesKey("loan_reminders")
         val loansReminded = stringPreferencesKey("loans_reminded")
         val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
@@ -266,6 +270,7 @@ class PreferencesRepository(private val context: Context) {
                 checkInHandledDay = p[Keys.checkInHandledDay],
                 budgetAlerts = p[Keys.budgetAlerts] ?: true,
                 budgetSeen = p[Keys.budgetSeen],
+                monthStart = MonthStart.of(p[Keys.monthStart]),
                 loanReminders = p[Keys.loanReminders] ?: true,
                 loansReminded = p[Keys.loansReminded],
                 notificationPermissionAsked = p[Keys.notificationPermissionAsked] ?: false,
@@ -356,7 +361,15 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCheckInEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.checkInEnabled] = enabled }
     suspend fun setCheckInHandledDay(day: String) = context.dataStore.edit { it[Keys.checkInHandledDay] = day }
     suspend fun setBudgetAlerts(on: Boolean) = context.dataStore.edit { it[Keys.budgetAlerts] = on }
-    suspend fun setBudgetSeen(seen: String) = context.dataStore.edit { it[Keys.budgetSeen] = seen }
+    /** Worked out with months starting on [start]; left alone if that has changed since. */
+    suspend fun setBudgetSeen(seen: String, start: MonthStart) = context.dataStore.edit { if (MonthStart.of(it[Keys.monthStart]) == start) it[Keys.budgetSeen] = seen }
+
+    /** Budget alerts start from where the new months stand: what was already spent isn't news. */
+    suspend fun setMonthStart(start: MonthStart) = context.dataStore.edit {
+        if (MonthStart.of(it[Keys.monthStart]) == start) return@edit
+        if (start.isCalendar) it.remove(Keys.monthStart) else it[Keys.monthStart] = start.day
+        it.remove(Keys.budgetSeen)
+    }
     suspend fun setLoanReminders(on: Boolean) = context.dataStore.edit { it[Keys.loanReminders] = on }
     suspend fun setLoansReminded(sent: String) = context.dataStore.edit { it[Keys.loansReminded] = sent }
     suspend fun setNotificationPermissionAsked() = context.dataStore.edit { it[Keys.notificationPermissionAsked] = true }

@@ -95,16 +95,18 @@ class AffordViewModel(repos: Repositories, prefs: PreferencesRepository, private
     private val data = combine(
         Today.date,
         prefs.preferences.map { Triple(it.has(Feature.REPEATING), it.forecastEveryday, it.forecastLowPaise) }.distinctUntilChanged(),
-    ) { today, p -> today to p }.flatMapLatest { (today, p) ->
+        repos.monthStart,
+        ::Triple,
+    ).flatMapLatest { (today, p, start) ->
         val zone = ZoneId.systemDefault()
         combine(
             repos.forecast.observe(today, repeating = p.first, everyday = p.second),
-            repos.transactions.observeSpendRecords(safeToSpendRange(today, zone)),
+            repos.transactions.observeSpendRecords(safeToSpendRange(today, zone, start)),
             repos.budgets.observeBook(),
             repos.goals.observeAll(),
             repos.categories.observeAll(),
         ) { forecast, records, book, goals, categories ->
-            val report = book.safeToSpend(records, today, zone)
+            val report = book.safeToSpend(records, today, zone, start)
             val budgeted = report.categories.map { it.first }.toSet()
             AffordData(
                 forecast, p.third, report,

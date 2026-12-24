@@ -142,7 +142,7 @@ object WidgetUpdater {
                             repos.accounts.observeWithBalances(),
                             repos.budgets.observeBook(),
                             repos.transactions.observeCount(),
-                            container.preferences.preferences.map { listOf(it.theme, it.onboardingDone, it.appLockOn, it.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.FAVOURITES)) },
+                            container.preferences.preferences.map { listOf(it.theme, it.onboardingDone, it.appLockOn, it.monthStart, it.has(io.github.sharveshar.mnyboxd.data.prefs.Feature.FAVOURITES)) },
                             repos.favourites.observeAll(),
                         ) { a, b, c, t, f -> listOf(a, b, c, t, f) }
                             // The database was closed under us (reset, restore). The next Ready state starts again.

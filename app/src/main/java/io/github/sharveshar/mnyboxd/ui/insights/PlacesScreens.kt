@@ -42,15 +42,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.sharveshar.mnyboxd.Repositories
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.TransactionRow
 import io.github.sharveshar.mnyboxd.domain.insights.Place
 import io.github.sharveshar.mnyboxd.domain.insights.PlaceMonth
 import io.github.sharveshar.mnyboxd.domain.insights.Places
 import io.github.sharveshar.mnyboxd.domain.insights.PlacesReport
-import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
+import io.github.sharveshar.mnyboxd.domain.insights.range
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import io.github.sharveshar.mnyboxd.ui.common.CategoryUi
 import io.github.sharveshar.mnyboxd.ui.common.Formats
+import io.github.sharveshar.mnyboxd.ui.common.MonthChoice
 import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.components.BarChart
 import io.github.sharveshar.mnyboxd.ui.components.CategoryIcons
@@ -158,17 +160,16 @@ private fun PlaceRow(m: PlaceMonth, names: Map<Long, CategoryUi>, onOpen: (Strin
 // --- The whole list ----------------------------------------------------------------------------
 
 @Immutable
-data class PlacesUiState(val report: PlacesReport? = null, val names: Map<Long, CategoryUi> = emptyMap(), val isCurrentMonth: Boolean = true)
+data class PlacesUiState(val report: PlacesReport? = null, val names: Map<Long, CategoryUi> = emptyMap(), val isCurrentMonth: Boolean = true, val start: MonthStart = MonthStart.FIRST)
 
-class PlacesViewModel(repos: Repositories, private val handle: SavedStateHandle) : ViewModel() {
-    private val monthFlow = handle.getStateFlow("month", YearMonth.now().toString())
+class PlacesViewModel(repos: Repositories, handle: SavedStateHandle) : ViewModel() {
+    private val choice = MonthChoice(handle, repos.monthStart)
 
-    val state: StateFlow<PlacesUiState> = combine(repos.transactions.observePlaces(), repos.categories.observeAll(), monthFlow, Today.date) { book, cats, m, today ->
-        val month = YearMonth.parse(m)
-        PlacesUiState(Places.report(book, month, today, ZoneId.systemDefault()), cats.associate { it.id to CategoryUi.from(it) }, month >= YearMonth.from(today))
+    val state: StateFlow<PlacesUiState> = combine(repos.transactions.observePlaces(), repos.categories.observeAll(), choice.shown) { book, cats, s ->
+        PlacesUiState(Places.report(book, s.month, s.today, ZoneId.systemDefault(), s.start), cats.associate { it.id to CategoryUi.from(it) }, s.month >= s.current, s.start)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlacesUiState())
 
-    fun step(months: Long) { handle["month"] = YearMonth.parse(monthFlow.value).plusMonths(months).toString() }
+    fun step(months: Long) = choice.step(months)
 }
 
 /** Insights → Top places: every place in a month, by money or by how often. */
@@ -182,7 +183,7 @@ fun PlacesScreen(viewModel: PlacesViewModel, onBack: () -> Unit, onOpen: (String
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xxxl)) {
             item(key = "month") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    MonthSwitcher(r.month.format(Formats.monthYear), { viewModel.step(-1) }, { viewModel.step(1) }, canGoNext = !state.isCurrentMonth)
+                    MonthSwitcher(r.month.format(Formats.monthYear), { viewModel.step(-1) }, { viewModel.step(1) }, canGoNext = !state.isCurrentMonth, detail = Formats.monthDates(r.month, state.start))
                 }
             }
             if (rows.isEmpty()) {
@@ -216,6 +217,7 @@ data class PlaceUiState(
     val loading: Boolean = true,
     val place: Place? = null,
     val month: YearMonth = YearMonth.now(),
+    val start: MonthStart = MonthStart.FIRST,
     val spent: Long = 0,
     val times: Int = 0,
     /** What a payment usually comes to, over all of them. */
@@ -229,25 +231,25 @@ data class PlaceUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaceViewModel(repos: Repositories, key: String, private val month: YearMonth) : ViewModel() {
-    val state: StateFlow<PlaceUiState> = combine(repos.transactions.observePlaces(), Today.date) { book, today -> book.find(key) to today }
-        .flatMapLatest { (place, today) ->
+    val state: StateFlow<PlaceUiState> = combine(repos.transactions.observePlaces(), Today.date, repos.monthStart) { book, today, start -> Triple(book.find(key), today, start) }
+        .flatMapLatest { (place, today, start) ->
             if (place == null) flowOf(PlaceUiState(loading = false, month = month))
-            else repos.transactions.observeRows(place.records.take(MAX_ROWS).map { it.id }).map { rows -> build(place, today, rows) }
+            else repos.transactions.observeRows(place.records.take(MAX_ROWS).map { it.id }).map { rows -> build(place, today, start, rows) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaceUiState(month = month))
 
-    private fun build(place: Place, today: LocalDate, rows: List<TransactionRow>): PlaceUiState {
+    private fun build(place: Place, today: LocalDate, start: MonthStart, rows: List<TransactionRow>): PlaceUiState {
         val zone = ZoneId.systemDefault()
-        val now = place.records.filter { it.occurredAt in TimeRange.month(month, zone) }
+        val now = place.records.filter { it.occurredAt in start.range(month, zone) }
         val from = today.minusYears(1).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val year = place.records.filter { it.occurredAt in from until to }
         val paid = place.records.filter { it.type == TransactionType.EXPENSE }
         return PlaceUiState(
-            loading = false, place = place, month = month,
+            loading = false, place = place, month = month, start = start,
             spent = Places.net(now), times = Places.times(now),
             average = if (paid.isEmpty()) 0 else paid.sumOf { it.amountPaise } / paid.size,
             yearPaise = Places.net(year), yearTimes = Places.times(year),
-            monthly = Places.monthly(place, month, 6, zone),
+            monthly = Places.monthly(place, month, 6, zone, start),
             rows = rows, more = place.records.size - minOf(place.records.size, MAX_ROWS),
         )
     }
@@ -266,11 +268,12 @@ fun PlaceScreen(viewModel: PlaceViewModel, onBack: () -> Unit, onOpenTransaction
         }
         val c = Mnyboxd.colors
         val zone = ZoneId.systemDefault()
-        val months = s.rows.groupBy { YearMonth.from(Instant.ofEpochMilli(it.occurredAt).atZone(zone)) }
+        val months = s.rows.groupBy { s.start.monthOf(Instant.ofEpochMilli(it.occurredAt).atZone(zone).toLocalDate()) }
+        fun named(m: YearMonth) = listOfNotNull(m.format(Formats.monthYear), Formats.monthDates(m, s.start)).joinToString(" · ")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.xxxl)) {
             item(key = "hero") {
                 SectionCard(Modifier.padding(horizontal = Space.gutter, vertical = Space.sm), padding = Space.xl) {
-                    Text(s.month.format(Formats.monthYear), style = MaterialTheme.typography.labelLarge, color = c.muted)
+                    Text(named(s.month), style = MaterialTheme.typography.labelLarge, color = c.muted)
                     Text(Money.format(s.spent), style = MaterialTheme.typography.displaySmall)
                     Text(
                         (if (s.times == 0) "No payments" else PlacesWords.times(s.times)) + " · usually about ${Money.format(roundToRupee(s.average))}",
@@ -289,7 +292,7 @@ fun PlaceScreen(viewModel: PlaceViewModel, onBack: () -> Unit, onOpenTransaction
             }
             months.forEach { (m, rows) ->
                 item(key = "m:$m") {
-                    Text(m.format(Formats.monthYear), style = MaterialTheme.typography.titleSmall, color = c.muted, modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.lg, bottom = Space.xs))
+                    Text(named(m), style = MaterialTheme.typography.titleSmall, color = c.muted, modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.lg, bottom = Space.xs))
                 }
                 items(rows, key = { it.id }) { r ->
                     Column {

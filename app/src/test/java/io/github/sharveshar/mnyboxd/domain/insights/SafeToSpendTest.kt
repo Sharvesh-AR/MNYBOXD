@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod.DAILY
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod.MONTHLY
@@ -24,8 +25,8 @@ class SafeToSpendTest {
     private fun at(date: LocalDate, hour: Int = 12) = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
     private fun rec(type: TransactionType, paise: Long, date: LocalDate, category: Long? = 1) = SpendRecord(type, paise, category, null, at(date))
 
-    private fun safe(limit: Long, records: List<SpendRecord>, today: LocalDate, period: BudgetPeriod = MONTHLY, category: Long? = null) =
-        SafeToSpendMath.of(category, period, limit, false, records, today, zone)
+    private fun safe(limit: Long, records: List<SpendRecord>, today: LocalDate, period: BudgetPeriod = MONTHLY, category: Long? = null, start: MonthStart = MonthStart.FIRST) =
+        SafeToSpendMath.of(category, period, limit, false, records, today, zone, start)
 
     @Test fun `the worked example - 30,000 budget, 12,000 spent, 12 days left is 1,500 a day`() {
         // 19 November: 19th to 30th is 12 days, today included.
@@ -153,5 +154,15 @@ class SafeToSpendTest {
         val late = SpendRecord(EXPENSE, 1_000_00, 1, null, LocalDate.of(2026, 11, 30).atTime(23, 30).atZone(zone).toInstant().toEpochMilli())
         assertEquals(1_000_00, safe(5_000_00, listOf(late), LocalDate.of(2026, 11, 30)).spentPaise)
         assertEquals(0, safe(5_000_00, listOf(late), LocalDate.of(2026, 12, 1)).spentPaise)
+    }
+
+    @Test fun `a budget from salary to salary is spread over the days to the next salary`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val records = listOf(rec(EXPENSE, 5_000_00, LocalDate.of(2026, 11, 24)), rec(EXPENSE, 10_000_00, LocalDate.of(2026, 11, 25)))
+        val s = safe(30_000_00, records, today, start = MonthStart(25))
+        assertEquals(10_000_00, s.spentPaise)
+        assertEquals("15 to 24 December", 10, s.daysLeft)
+        assertEquals(2_000_00, s.dailyPaise)
+        assertTrue(safe(30_000_00, records, LocalDate.of(2026, 12, 24), start = MonthStart(25)).lastDay)
     }
 }

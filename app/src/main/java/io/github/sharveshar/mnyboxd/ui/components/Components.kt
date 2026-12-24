@@ -327,13 +327,17 @@ fun BudgetStrip(track: List<BudgetLevel?>, modifier: Modifier = Modifier, height
     }
 }
 
+/** [detail]: the month's days, when they aren't the calendar's ("25 Nov – 24 Dec"). */
 @Composable
-fun MonthSwitcher(label: String, onPrevious: () -> Unit, onNext: () -> Unit, canGoNext: Boolean, modifier: Modifier = Modifier) {
+fun MonthSwitcher(label: String, onPrevious: () -> Unit, onNext: () -> Unit, canGoNext: Boolean, modifier: Modifier = Modifier, detail: String? = null) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrevious) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous month")
         }
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = Space.xs))
+        Column(Modifier.padding(horizontal = Space.xs).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Mnyboxd.colors.muted, maxLines = 1)
+        }
         IconButton(onClick = onNext, enabled = canGoNext) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
         }

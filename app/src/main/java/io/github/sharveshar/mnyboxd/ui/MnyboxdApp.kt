@@ -318,6 +318,7 @@ import io.github.sharveshar.mnyboxd.ui.transactions.TransactionsViewModel
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
@@ -446,7 +447,8 @@ private fun MainShell(launchRequests: Flow<LaunchRequest>, dockOrder: List<AppTa
                     nav.navigate(RepeatingRoute) { launchSingleTop = true }
                 }
                 LaunchRequest.OpenRecap -> {
-                    io.github.sharveshar.mnyboxd.ui.insights.InsightsRequest.month.value = java.time.YearMonth.now().minusMonths(1)
+                    io.github.sharveshar.mnyboxd.ui.insights.InsightsRequest.month.value =
+                        container.preferences.preferences.first().monthStart.monthOf(java.time.LocalDate.now()).minusMonths(1)
                     nav.switchTab(InsightsRoute)
                 }
                 is LaunchRequest.OpenSubscription -> {

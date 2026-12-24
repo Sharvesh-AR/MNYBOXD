@@ -5,8 +5,10 @@ package io.github.sharveshar.mnyboxd.ui.common
 
 import androidx.compose.runtime.Immutable
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.AccountWithBalance
 import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
+import io.github.sharveshar.mnyboxd.domain.insights.Recap
 import io.github.sharveshar.mnyboxd.domain.ledger.BalanceCalculator
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.time.YearMonth
 
 @Immutable
 data class AccountUi(
@@ -90,10 +93,21 @@ object Formats {
     /** "24 Dec", or "24 Dec 2025" in another year. */
     fun day(date: LocalDate, today: LocalDate): String = date.format(if (date.year == today.year) dayMonth else this.date)
 
-    /** "24 Dec", "1–24 Dec", "28 Nov – 3 Dec", "28 Dec 2025 – 3 Jan 2026", or "December 2026" for all of a month. */
-    fun span(span: DateSpan, today: LocalDate): String {
+    /** The days of [month], to go with its name when they aren't the calendar's: "25 Nov – 24 Dec". Null when they are. */
+    fun monthDates(month: YearMonth, start: MonthStart): String? = if (start.isCalendar) null else ends(start.span(month))
+
+    /** The same for a month's recap. Only months that start on the 1st ever begin on one. */
+    fun monthDates(r: Recap): String? = if (r.start.dayOfMonth == 1) null else ends(DateSpan(r.start, r.start.plusDays(r.totalDays - 1L)))
+
+    private fun ends(span: DateSpan) = "${span.from.format(dayMonth)} – ${span.to.format(dayMonth)}"
+
+    /**
+     * "24 Dec", "1–24 Dec", "28 Nov – 3 Dec", "28 Dec 2025 – 3 Jan 2026", or "December 2026" for all of a
+     * calendar month, unless "December" means other days to the user.
+     */
+    fun span(span: DateSpan, today: LocalDate, start: MonthStart): String {
         val (from, to) = span
-        span.wholeMonth?.let { return it.format(monthYear) }
+        if (start.isCalendar) span.wholeMonth?.let { return it.format(monthYear) }
         return when {
             from == to -> day(to, today)
             from.year != to.year -> "${from.format(date)} – ${to.format(date)}"

@@ -15,6 +15,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.domain.insights.Recap
+import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.update.AppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -73,8 +74,10 @@ object RecapShare {
             val x = left + i * (bw + gap)
             c.drawRoundRect(RectF(x, bottom - h, x + bw, bottom), 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (v > 0) accent else 0xFF2A3036.toInt() })
         }
-        c.drawText("1", left, bottom + 50f, paint(muted, 32f))
-        c.drawText("${r.totalDays}", W - left - 40f, bottom + 50f, paint(muted, 32f))
+        // The first and last day, with their months when those aren't the one in the title.
+        val ends = Formats.monthDates(r)?.split(" – ") ?: listOf("1", "${r.totalDays}")
+        c.drawText(ends.first(), left, bottom + 50f, paint(muted, 32f))
+        c.drawText(ends.last(), W - left - paint(muted, 32f).measureText(ends.last()), bottom + 50f, paint(muted, 32f))
         y = 1150f
         val facts = buildList {
             if (topCategory != null && r.topCategoryPaise > 0) add("Most on $topCategory" + if (amounts) " · ${Money.format(r.topCategoryPaise)}" else "")

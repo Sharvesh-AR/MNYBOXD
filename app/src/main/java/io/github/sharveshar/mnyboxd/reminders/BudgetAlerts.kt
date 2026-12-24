@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import io.github.sharveshar.mnyboxd.MainActivity
 import io.github.sharveshar.mnyboxd.R
 import io.github.sharveshar.mnyboxd.Repositories
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.repo.BudgetBook
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
@@ -28,7 +29,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -74,9 +74,9 @@ object BudgetAlerts {
     private val lock = Mutex()
 
     /** Every budget over the day, week or month that [today] is in. [records] must cover them (see [BudgetWindows.around]). */
-    fun current(book: BudgetBook, records: List<SpendRecord>, today: LocalDate, zone: ZoneId): List<BudgetNow> =
-        book.forMonth(YearMonth.from(today)).map { b ->
-            val window = BudgetWindows.of(b.period, today)
+    fun current(book: BudgetBook, records: List<SpendRecord>, today: LocalDate, zone: ZoneId, start: MonthStart): List<BudgetNow> =
+        book.forMonth(start.monthOf(today)).map { b ->
+            val window = BudgetWindows.of(b.period, today, start)
             val range = window.range(zone)
             val inWindow = records.filter { it.occurredAt in range && (b.categoryId == null || it.categoryId == b.categoryId) }
             BudgetNow(b.categoryId, b.period, window.start, BudgetMath.status(b.amountPaise, Insights.netSpend(inWindow)))
@@ -112,12 +112,13 @@ object BudgetAlerts {
         val app = context.applicationContext
         val settings = prefs.preferences.first()
         val today = now.toLocalDate()
-        val records = repos.transactions.spendRecords(BudgetWindows.around(YearMonth.from(today)).range(now.zone))
-        val budgets = current(repos.budgets.book(), records, today, now.zone)
+        val start = settings.monthStart
+        val records = repos.transactions.spendRecords(BudgetWindows.around(start.monthOf(today), start).range(now.zone))
+        val budgets = current(repos.budgets.book(), records, today, now.zone, start)
         val plan = plan(budgets, BudgetSeen.parse(settings.budgetSeen))
         // Saved first, and also while alerts are off: switching them on later doesn't bring up old news.
         val seen = BudgetSeen.encode(plan.seen)
-        if (seen != settings.budgetSeen.orEmpty()) prefs.setBudgetSeen(seen)
+        if (seen != settings.budgetSeen.orEmpty()) prefs.setBudgetSeen(seen, start)
         val on = settings.budgetAlerts
         clear(app, if (on) budgets.filter { it.level != BudgetLevel.OK }.map(::idOf).toSet() else emptySet())
         if (on && plan.send.isNotEmpty() && ExpenseCheckIn.canNotify(app)) {

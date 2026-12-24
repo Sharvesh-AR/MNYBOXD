@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import androidx.activity.ComponentActivity
 import io.github.sharveshar.mnyboxd.ui.navigation.LocalAppContainer
 import io.github.sharveshar.mnyboxd.AppContainer
@@ -100,7 +101,7 @@ class FixBalanceUiTest {
         compose.setContent {
             MnyboxdTheme {
                 SpendingCalendarCard(
-                    month.value, List(month.value.lengthOfMonth()) { 0L }, LocalDate.of(2026, 12, 24), emptyMap(),
+                    month.value, MonthStart.FIRST, List(month.value.lengthOfMonth()) { 0L }, LocalDate.of(2026, 12, 24), emptyMap(),
                     onPrevious = { month.value = month.value.minusMonths(1) }, onNext = { month.value = month.value.plusMonths(1) },
                 )
             }

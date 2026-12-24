@@ -5,11 +5,14 @@ package io.github.sharveshar.mnyboxd.ui.insights
 
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.insights.PlacesReport
 import io.github.sharveshar.mnyboxd.domain.insights.Places
 import io.github.sharveshar.mnyboxd.domain.insights.PlaceMonth
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.insights.SpendRecord
+import io.github.sharveshar.mnyboxd.domain.insights.range
+import io.github.sharveshar.mnyboxd.ui.common.MonthChoice
 import io.github.sharveshar.mnyboxd.ui.components.DateSpanPopup
 import io.github.sharveshar.mnyboxd.ui.components.SelectChip
 import io.github.sharveshar.mnyboxd.ui.components.StaggerState
@@ -94,6 +97,8 @@ import java.time.temporal.TemporalAdjusters
 data class InsightsUiState(
     val loading: Boolean = true,
     val month: YearMonth = YearMonth.now(),
+    /** The day months start on. */
+    val start: MonthStart = MonthStart.FIRST,
     val isCurrentMonth: Boolean = true,
     val spent: Long = 0,
     val income: Long = 0,
@@ -133,12 +138,12 @@ data class SpanInsights(
 ) {
     companion object {
         /** [records] are those of [span] and no others. */
-        fun of(span: DateSpan, today: LocalDate, records: List<SpendRecord>, categories: List<CategoryUi>): SpanInsights {
+        fun of(span: DateSpan, today: LocalDate, start: MonthStart, records: List<SpendRecord>, categories: List<CategoryUi>): SpanInsights {
             val names = categories.associateBy { it.id }
             val spent = Insights.netSpend(records)
             return SpanInsights(
                 span = span,
-                label = Formats.span(span, today),
+                label = Formats.span(span, today, start),
                 spent = spent,
                 income = Insights.income(records),
                 dailyAverage = Insights.dailyAverage(spent, span, today),
@@ -158,45 +163,46 @@ object InsightsRequest {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandle) : ViewModel() {
-    private val monthFlow = handle.getStateFlow("month", YearMonth.now().toString())
+    private val choice = MonthChoice(handle, repos.monthStart)
     private val spanFlow = handle.getStateFlow<String?>("span", null)
 
     init {
         // The monthly recap notification asks for last month.
         viewModelScope.launch {
-            InsightsRequest.month.collect { m -> if (m != null) { handle["month"] = m.toString(); setSpan(null); InsightsRequest.month.value = null } }
+            InsightsRequest.month.collect { m -> if (m != null) { choice.show(m); setSpan(null); InsightsRequest.month.value = null } }
         }
     }
 
-    val state: StateFlow<InsightsUiState> = combine(monthFlow, Today.date) { m, t -> YearMonth.parse(m) to t }
-        .flatMapLatest { (month, today) ->
+    val state: StateFlow<InsightsUiState> = choice.shown
+        .flatMapLatest { shown ->
+            val (month, today, start) = shown
             val zone = ZoneId.systemDefault()
             val firstMonth = month.minusMonths(5)
-            val monthEnd = month.atEndOfMonth()
             // 8 weeks ending with the week that contains the month's last relevant day.
-            val lastDay = if (YearMonth.from(today) == month) today else monthEnd
+            val lastDay = if (shown.current == month) today else start.last(month)
             val weekEnd = lastDay.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
             val weekStart = weekEnd.minusWeeks(8).plusDays(1)
-            val from = minOf(TimeRange.month(firstMonth, zone).startMillis, TimeRange.day(weekStart, zone).startMillis)
-            val to = maxOf(TimeRange.month(month, zone).endMillis, TimeRange.day(weekEnd, zone).endMillis)
+            val from = minOf(start.range(firstMonth, zone).startMillis, TimeRange.day(weekStart, zone).startMillis)
+            val to = maxOf(start.range(month, zone).endMillis, TimeRange.day(weekEnd, zone).endMillis)
             combine(repos.transactions.observeSpendRecords(TimeRange(from, to)), repos.categories.observeAll()) { records, cats ->
-                val range = TimeRange.month(month, zone)
-                val prevRange = TimeRange.month(month.minusMonths(1), zone)
+                val range = start.range(month, zone)
+                val prevRange = start.range(month.minusMonths(1), zone)
                 val monthRecords = records.filter { it.occurredAt in range }
                 val spent = Insights.netSpend(monthRecords)
                 val months = (0..5).map { firstMonth.plusMonths(it.toLong()) }
-                val trend = Insights.monthlyTotals(records, months, zone)
+                val trend = Insights.monthlyTotals(records, months, zone, start)
                 val days = Insights.dailyNetSpend(records, weekStart, 56, zone)
                 val catById = cats.associateBy { it.id }
                 InsightsUiState(
                     loading = false,
                     month = month,
-                    isCurrentMonth = YearMonth.from(today) == month,
+                    start = start,
+                    isCurrentMonth = shown.current == month,
                     spent = spent,
                     income = Insights.income(monthRecords),
                     previousSpent = Insights.netSpend(records.filter { it.occurredAt in prevRange }),
-                    dailyAverage = Insights.dailyAverage(spent, month, today),
-                    daily = Insights.dailyNetSpend(records, month.atDay(1), month.lengthOfMonth(), zone),
+                    dailyAverage = Insights.dailyAverage(spent, start.span(month), today),
+                    daily = Insights.dailyNetSpend(records, start.first(month), start.days(month), zone),
                     weekly = days.chunked(7).map { it.sum() },
                     weeklyLabels = (0 until 8).map { weekStart.plusWeeks(it.toLong()).let { d -> "${d.dayOfMonth}/${d.monthValue}" } },
                     trendLabels = months.map { it.format(Formats.shortMonth) },
@@ -206,7 +212,7 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
                     channels = Insights.byChannel(monthRecords),
                     hasData = monthRecords.isNotEmpty(),
                     week = Insights.weekRecap(records, lastDay, zone),
-                    monthRecap = Insights.monthRecap(records, month, today, zone),
+                    monthRecap = Insights.monthRecap(records, month, today, zone, start),
                     today = today,
                     names = cats.associate { it.id to CategoryUi.from(it) },
                 )
@@ -215,24 +221,24 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
 
     /** Bills, renewals and repeating transactions in the month shown, for the calendar. */
     val events: StateFlow<Map<LocalDate, List<CalendarEvent>>> = combine(
-        monthFlow, repos.recurring.observeAll(), repos.subscriptions.observeAll(), repos.accounts.observeWithBalances(),
-    ) { m, rules, subs, accounts ->
-        CalendarMath.events(YearMonth.parse(m), rules, subs.map { it.subscription }, accounts.map { it.account })
+        choice.shown, repos.recurring.observeAll(), repos.subscriptions.observeAll(), repos.accounts.observeWithBalances(),
+    ) { s, rules, subs, accounts ->
+        CalendarMath.events(s.start.span(s.month), rules, subs.map { it.subscription }, accounts.map { it.account })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Where the money went in the month shown. */
-    val places: StateFlow<PlacesReport?> = combine(monthFlow, Today.date, repos.transactions.observePlaces()) { m, today, book ->
-        Places.report(book, YearMonth.parse(m), today, ZoneId.systemDefault())
+    val places: StateFlow<PlacesReport?> = combine(choice.shown, repos.transactions.observePlaces()) { s, book ->
+        Places.report(book, s.month, s.today, ZoneId.systemDefault(), s.start)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The days picked with "Choose dates". They take the place of the month, which is kept for later; null shows it. */
     val picked: StateFlow<DateSpan?> = spanFlow.map(DateSpan::parse).stateIn(viewModelScope, SharingStarted.Eagerly, DateSpan.parse(spanFlow.value))
 
     /** What the days [picked] come to. */
-    val span: StateFlow<SpanInsights?> = combine(picked, Today.date) { s, today -> s to today }.flatMapLatest { (s, today) ->
+    val span: StateFlow<SpanInsights?> = combine(picked, Today.date, repos.monthStart, ::Triple).flatMapLatest { (s, today, start) ->
         if (s == null) flowOf(null)
         else combine(repos.transactions.observeSpendRecords(TimeRange.span(s, ZoneId.systemDefault())), repos.categories.observeAll()) { records, cats ->
-            SpanInsights.of(s, today, records, cats.map(CategoryUi::from))
+            SpanInsights.of(s, today, start, records, cats.map(CategoryUi::from))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -243,8 +249,8 @@ class InsightsViewModel(repos: Repositories, private val handle: SavedStateHandl
 
     fun setSpan(span: DateSpan?) { handle["span"] = span?.encode() }
 
-    fun previousMonth() { handle["month"] = YearMonth.parse(monthFlow.value).minusMonths(1).toString() }
-    fun nextMonth() { handle["month"] = YearMonth.parse(monthFlow.value).plusMonths(1).toString() }
+    fun previousMonth() = choice.step(-1)
+    fun nextMonth() = choice.step(1)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -270,12 +276,12 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Insights", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                if (picked == null) MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = !state.isCurrentMonth)
+                if (picked == null) MonthSwitcher(state.month.format(Formats.monthYear), viewModel::previousMonth, viewModel::nextMonth, canGoNext = !state.isCurrentMonth, detail = Formats.monthDates(state.month, state.start))
             }
         }
         item(key = "dates") {
             FlowRow(Modifier.padding(horizontal = Space.gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                SelectChip(picked != null, picked?.let { Formats.span(it, today) } ?: "Choose dates", { choosing = true }, Modifier.originAnchor(datesAnchor), icon = Icons.Rounded.DateRange)
+                SelectChip(picked != null, picked?.let { Formats.span(it, today, state.start) } ?: "Choose dates", { choosing = true }, Modifier.originAnchor(datesAnchor), icon = Icons.Rounded.DateRange)
                 if (picked != null) SelectChip(false, "Back to months", { viewModel.setSpan(null) })
             }
         }
@@ -289,7 +295,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
             breakdown(
                 s.span.encode(), s.categories, s.channels, "Refunds cancelled out the spending in these dates.", stagger,
                 onCategory = onCategory?.let { open -> { id -> open(id, s.span) } },
-                places = if (spanPlaces.isEmpty()) null else { m -> SpanPlacesCard(spanPlaces, s.names, { onPlace(it, YearMonth.from(s.span.to)) }, m) },
+                places = if (spanPlaces.isEmpty()) null else { m -> SpanPlacesCard(spanPlaces, s.names, { onPlace(it, state.start.monthOf(s.span.to)) }, m) },
             )
             return@LazyColumn
         }
@@ -302,7 +308,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         }
         if (onYear != null && !state.loading) {
             item(key = "year") {
-                YearEntryRow(state.month.year, running = state.month.year == state.today.year, { onYear(state.month.year) }, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm))
+                YearEntryRow(state.month.year, running = state.month.year == state.start.monthOf(state.today).year, { onYear(state.month.year) }, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm))
             }
         }
         if (!state.loading && !state.hasData) {
@@ -312,13 +318,13 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         }
         if (showCalendar && !state.loading && state.daily.isNotEmpty()) {
             item(key = "calendar") {
-                SpendingCalendarCard(state.month, state.daily, state.today, events, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm), onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
+                SpendingCalendarCard(state.month, state.start, state.daily, state.today, events, Modifier.staggered(stagger, 1).padding(horizontal = Space.gutter, vertical = Space.sm), onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
             }
         }
         if (state.hasData) {
             breakdown(
                 state.month.toString(), state.categories, state.channels, "Refunds cancelled out this month's spending.", stagger,
-                onCategory = onCategory?.let { open -> { id -> open(id, DateSpan.month(state.month)) } },
+                onCategory = onCategory?.let { open -> { id -> open(id, state.start.span(state.month)) } },
                 places = if (onPlaces == null || places == null || places.rows.isEmpty()) null
                 else { m -> TopPlacesCard(places, state.names, { onPlaces(places.month) }, { onPlace(it, places.month) }, m) },
             )
@@ -342,7 +348,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, contentPadding: PaddingValues, 
         }
     }
     // Opens on the days already picked, or on the month being looked at.
-    DateSpanPopup(choosing, datesAnchor, picked ?: DateSpan.month(state.month), today, { choosing = false }) {
+    DateSpanPopup(choosing, datesAnchor, picked ?: state.start.span(state.month), today, state.start, { choosing = false }) {
         viewModel.setSpan(it)
         choosing = false
     }

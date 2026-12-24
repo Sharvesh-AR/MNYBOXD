@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.widget
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -50,7 +51,7 @@ class WidgetTest {
         SpendRecord(TransactionType.EXPENSE, 3_000_00, 1, null, at(today.minusMonths(1))), // last month
     )
 
-    private fun snapshot(budget: Long? = 20_000_00) = WidgetSnapshot.build(today, zone, records, budget, hasAnyTransactions = true)
+    private fun snapshot(budget: Long? = 20_000_00) = WidgetSnapshot.build(today, zone, records, budget, hasAnyTransactions = true, MonthStart.FIRST)
 
     @Test fun `month, today, week and budget follow the dashboard's rules`() {
         val s = snapshot()
@@ -61,16 +62,16 @@ class WidgetTest {
         assertEquals(4, s.highestDayIndex)
         assertEquals(20_000_00L - s.spentMonthPaise, s.budgetRemainingPaise)
         assertEquals(41, s.budgetPercent)
-        assertEquals("November", s.monthLabel)
+        assertEquals("Spent in November", s.spentLabel)
     }
 
     @Test fun `a daily or weekly overall budget is measured over today or this week`() {
         // Sunday 8 November: today ₹400; the week from Monday 2nd also has ₹1,000 less a ₹100 refund.
-        val daily = WidgetSnapshot.build(today, zone, records, 500_00, true, BudgetPeriod.DAILY)
+        val daily = WidgetSnapshot.build(today, zone, records, 500_00, true, MonthStart.FIRST, BudgetPeriod.DAILY)
         assertEquals(400_00L, daily.budgetSpentPaise)
         assertEquals(100_00L, daily.budgetRemainingPaise)
         assertEquals(80, daily.budgetPercent)
-        val weekly = WidgetSnapshot.build(today, zone, records, 1_000_00, true, BudgetPeriod.WEEKLY)
+        val weekly = WidgetSnapshot.build(today, zone, records, 1_000_00, true, MonthStart.FIRST, BudgetPeriod.WEEKLY)
         assertEquals(1_300_00L, weekly.budgetSpentPaise)
         assertEquals(-300_00L, weekly.budgetRemainingPaise)
 
@@ -85,7 +86,7 @@ class WidgetTest {
     }
 
     @Test fun `empty database gives honest zeros and no highest day`() {
-        val s = WidgetSnapshot.build(today, zone, emptyList(), null, hasAnyTransactions = false)
+        val s = WidgetSnapshot.build(today, zone, emptyList(), null, hasAnyTransactions = false, MonthStart.FIRST)
         assertEquals(0L, s.spentMonthPaise)
         assertNull(s.highestDayIndex)
         assertNull(s.budgetRemainingPaise)
@@ -102,7 +103,7 @@ class WidgetTest {
 
     @Test fun `every widget layout inflates at every size, in every theme, with data or empty`() {
         val favourites = (1..4L).map { WidgetFavourite(it, "Tea $it", 15_00 * it) }
-        val data = listOf(snapshot(), snapshot().copy(favourites = favourites), snapshot().copy(favourites = favourites.take(1), locked = true), snapshot(budget = null), WidgetSnapshot.build(today, zone, emptyList(), null, false))
+        val data = listOf(snapshot(), snapshot().copy(favourites = favourites), snapshot().copy(favourites = favourites.take(1), locked = true), snapshot(budget = null), WidgetSnapshot.build(today, zone, emptyList(), null, false, MonthStart.FIRST))
         for (kind in WidgetKind.entries) {
             for (bp in WidgetRenderer.sizesFor(kind)) {
                 for (palette in Palettes.all) {

@@ -70,23 +70,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 @Immutable
-data class YearUiState(val loading: Boolean = true, val story: YearStory? = null, val names: Map<Long, String> = emptyMap())
+data class YearUiState(val loading: Boolean = true, val story: YearStory? = null, val names: Map<Long, String> = emptyMap(), val dates: String? = null)
 
 class YearViewModel(repos: Repositories, year: Int) : ViewModel() {
-    val state: StateFlow<YearUiState> = ZoneId.systemDefault().let { zone ->
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<YearUiState> = repos.monthStart.flatMapLatest { start ->
+        val zone = ZoneId.systemDefault()
         combine(
-            repos.transactions.observeSpendRecords(TimeRange(YearMath.range(year - 1, zone).startMillis, YearMath.range(year, zone).endMillis)),
+            repos.transactions.observeSpendRecords(TimeRange(YearMath.range(year - 1, zone, start).startMillis, YearMath.range(year, zone, start).endMillis)),
             repos.categories.observeAll(),
             Today.date,
-        ) { records, categories, today -> YearUiState(false, YearMath.story(records, year, today, zone), categories.associate { it.id to it.name }) }
+        ) { records, categories, today -> YearUiState(false, YearMath.story(records, year, today, zone, start), categories.associate { it.id to it.name }, start.year(year).takeUnless { start.isCalendar }?.let { Formats.span(it, today, start) }) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), YearUiState())
 }
 
@@ -108,7 +112,7 @@ fun YearRecapScreen(year: Int, viewModel: YearViewModel, onBack: () -> Unit) {
             return@SubScreen
         }
         val pages: List<@Composable ColumnScope.() -> Unit> = listOf(
-            { TotalPage(s) }, { MonthsPage(s) }, { CategoriesPage(s, state.names) }, { MomentsPage(s, state.names) }, { SharePage(s, state.names) },
+            { TotalPage(s, state.dates) }, { MonthsPage(s) }, { CategoriesPage(s, state.names) }, { MomentsPage(s, state.names) }, { SharePage(s, state.names) },
         )
         val pager = rememberPagerState { pages.size }
         val scope = rememberCoroutineScope()
@@ -147,11 +151,13 @@ private fun Title(text: String) {
 private fun Muted(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = Mnyboxd.colors.muted)
 
 @Composable
-private fun TotalPage(s: YearStory) {
+private fun TotalPage(s: YearStory, dates: String?) {
     val c = Mnyboxd.colors
     Title(if (s.finished) "That was ${s.year}" else "${s.year} so far")
     MoneyText(s.spentPaise, MaterialTheme.typography.displayMedium, countUpOnFirstShow = true)
     Muted("spent across ${s.expenseCount} ${if (s.expenseCount == 1) "expense" else "expenses"} in ${days(s.days)}")
+    // Its twelve months, when they don't start on the 1st.
+    if (dates != null) Muted(dates)
     s.change?.let { ch ->
         Spacer(Modifier.height(Space.md))
         Text(

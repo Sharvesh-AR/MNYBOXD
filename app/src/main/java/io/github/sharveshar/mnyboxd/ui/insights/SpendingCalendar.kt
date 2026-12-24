@@ -3,6 +3,9 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
+import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.components.MonthSwitcher
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -11,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,13 +38,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.sharveshar.mnyboxd.core.money.Money
 import io.github.sharveshar.mnyboxd.data.db.AccountEntity
 import io.github.sharveshar.mnyboxd.data.db.RecurringEntity
@@ -58,7 +66,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
+import java.time.format.TextStyle as DayNameStyle
 import java.util.Locale
 
 /** Something coming up on a day: a repeating transaction, a subscription, a card bill. */
@@ -66,11 +74,10 @@ import java.util.Locale
 data class CalendarEvent(val text: String, val paise: Long?)
 
 object CalendarMath {
-    /** The month as weeks Monday to Sunday; days outside it are null. */
-    fun weeks(month: YearMonth): List<List<LocalDate?>> {
-        val first = month.atDay(1)
-        val lead = first.dayOfWeek.value - 1
-        val cells = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+    /** The [days] of a month as weeks Monday to Sunday; days outside it are null. */
+    fun weeks(days: DateSpan): List<List<LocalDate?>> {
+        val lead = days.from.dayOfWeek.value - 1
+        val cells = List(lead) { null } + (0L until days.days).map(days.from::plusDays)
         return cells.chunked(7).map { w -> w + List(7 - w.size) { null } }
     }
 
@@ -83,27 +90,28 @@ object CalendarMath {
         return daily.map { v -> when { v <= 0 -> 0; v <= a -> 1; v <= b -> 2; v <= c -> 3; else -> 4 } }
     }
 
-    /** What's due in [month]: repeating rules (every date), subscriptions and credit card bills. */
-    fun events(month: YearMonth, rules: List<RecurringEntity>, subscriptions: List<SubscriptionEntity>, accounts: List<AccountEntity>): Map<LocalDate, List<CalendarEvent>> {
+    /** What's due in the [days] of a month: repeating rules (every date), subscriptions and credit card bills. */
+    fun events(days: DateSpan, rules: List<RecurringEntity>, subscriptions: List<SubscriptionEntity>, accounts: List<AccountEntity>): Map<LocalDate, List<CalendarEvent>> {
         val out = mutableMapOf<LocalDate, MutableList<CalendarEvent>>()
         fun add(d: LocalDate, e: CalendarEvent) { out.getOrPut(d) { mutableListOf() } += e }
-        val start = month.atDay(1)
-        val end = month.atEndOfMonth()
         rules.filter { it.status == RecurringStatus.ACTIVE }.forEach { r ->
             var d = LocalDate.parse(r.nextDate)
             val last = r.endDate?.let(LocalDate::parse)
             var guard = 0
-            while (d <= end && (last == null || d <= last) && guard++ < 40) {
-                if (d >= start) add(d, CalendarEvent(RecurringRepository.name(r), r.amountPaise))
+            while (d <= days.to && (last == null || d <= last) && guard++ < 40) {
+                if (d >= days.from) add(d, CalendarEvent(RecurringRepository.name(r), r.amountPaise))
                 d = RepeatMath.next(d, r.every, r.interval, r.anchorDay)
             }
         }
         subscriptions.filter { it.status == SubscriptionStatus.ACTIVE }.forEach { s ->
             val d = runCatching { LocalDate.parse(s.nextDue) }.getOrNull() ?: return@forEach
-            if (YearMonth.from(d) == month) add(d, CalendarEvent("${s.name} renews", s.amountPaise))
+            if (d in days) add(d, CalendarEvent("${s.name} renews", s.amountPaise))
         }
         accounts.filter { it.type == AccountType.CREDIT_CARD && !it.archived && it.dueDay != null }.forEach { a ->
-            add(month.atDay(minOf(a.dueDay!!, month.lengthOfMonth())), CalendarEvent("${a.name} bill due", null))
+            // A month that starts on another day reaches into two of the calendar's.
+            generateSequence(YearMonth.from(days.from)) { it.plusMonths(1) }.takeWhile { it <= YearMonth.from(days.to) }
+                .map { m -> m.atDay(minOf(a.dueDay!!, m.lengthOfMonth())) }.filter { it in days }
+                .forEach { add(it, CalendarEvent("${a.name} bill due", null)) }
         }
         return out
     }
@@ -132,20 +140,23 @@ private val DayShape = RoundedCornerShape(12.dp)
  * Tap a day to see it.
  */
 @Composable
-fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, events: Map<LocalDate, List<CalendarEvent>>, modifier: Modifier = Modifier, onPrevious: (() -> Unit)? = null, onNext: () -> Unit = {}) {
+fun SpendingCalendarCard(month: YearMonth, start: MonthStart, daily: List<Long>, today: LocalDate, events: Map<LocalDate, List<CalendarEvent>>, modifier: Modifier = Modifier, onPrevious: (() -> Unit)? = null, onNext: () -> Unit = {}) {
     val c = Mnyboxd.colors
     val levels = CalendarMath.levels(daily)
-    var picked by rememberSaveable(month) { mutableStateOf(if (YearMonth.from(today) == month) today.dayOfMonth else 0) }
+    val days = start.span(month)
+    // Which of the month's days: 0 for the first, -1 for none.
+    var picked by rememberSaveable(month, start.day) { mutableIntStateOf(if (today in days) DateSpan(days.from, today).days - 1 else -1) }
     SectionCard(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Calendar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (onPrevious != null) MonthSwitcher(month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)), onPrevious, onNext, canGoNext = month < YearMonth.from(today))
+        // With large text on a narrow phone the switcher takes a line of its own.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text("Calendar", style = MaterialTheme.typography.titleMedium)
+            if (onPrevious != null) MonthSwitcher(month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)), onPrevious, onNext, canGoNext = month < start.monthOf(today), detail = Formats.monthDates(month, start))
         }
         Spacer(Modifier.height(Space.md))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DayOfWeek.entries.forEach { d ->
                 Text(
-                    d.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                    d.getDisplayName(DayNameStyle.SHORT, Locale.ENGLISH),
                     style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, softWrap = false,
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                 )
@@ -153,16 +164,19 @@ fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, 
         }
         Spacer(Modifier.height(Space.sm))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CalendarMath.weeks(month).forEach { week ->
+            CalendarMath.weeks(days).forEach { week ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     week.forEach { day ->
                         if (day == null) {
                             Spacer(Modifier.weight(1f))
                         } else {
+                            val i = DateSpan(days.from, day).days - 1
                             Day(
-                                day, levels.getOrElse(day.dayOfMonth - 1) { 0 }, daily.getOrElse(day.dayOfMonth - 1) { 0 }, today,
-                                due = events[day].orEmpty().size, selected = picked == day.dayOfMonth, modifier = Modifier.weight(1f),
-                            ) { picked = day.dayOfMonth }
+                                day, levels.getOrElse(i) { 0 }, daily.getOrElse(i) { 0 }, today,
+                                due = events[day].orEmpty().size, selected = picked == i, modifier = Modifier.weight(1f),
+                                // Says where the calendar's next month begins, when that's in the middle.
+                                month = if (!start.isCalendar && day.dayOfMonth == 1) day.format(Formats.shortMonth) else null,
+                            ) { picked = i }
                         }
                     }
                 }
@@ -170,9 +184,9 @@ fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, 
         }
         Spacer(Modifier.height(Space.md))
         Legend()
-        if (picked in 1..month.lengthOfMonth()) {
-            val day = month.atDay(picked)
-            val spent = daily.getOrElse(picked - 1) { 0 }
+        if (picked in 0 until days.days) {
+            val day = days.from.plusDays(picked.toLong())
+            val spent = daily.getOrElse(picked) { 0 }
             Spacer(Modifier.height(Space.lg))
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.palette.hairline))
             Spacer(Modifier.height(Space.lg))
@@ -192,7 +206,7 @@ fun SpendingCalendarCard(month: YearMonth, daily: List<Long>, today: LocalDate, 
 
 /** One day. The ring of the picked day sits outside the fill, so it shows on every shade. */
 @Composable
-private fun Day(day: LocalDate, level: Int, spent: Long, today: LocalDate, due: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Day(day: LocalDate, level: Int, spent: Long, today: LocalDate, due: Int, selected: Boolean, modifier: Modifier, month: String?, onClick: () -> Unit) {
     val p = Mnyboxd.colors.palette
     val fill by animateColorAsState(CalendarColors.fill(level, p), label = "day")
     val date = if (level == 0 && day > today) p.textMuted else CalendarColors.date(level, p)
@@ -213,15 +227,24 @@ private fun Day(day: LocalDate, level: Int, spent: Long, today: LocalDate, due: 
             .background(fill),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        @Composable fun Number(style: TextStyle) = Text(
             day.dayOfMonth.toString(),
-            style = MaterialTheme.typography.bodyMedium,
+            style = style,
             fontWeight = if (day == today) FontWeight.Bold else FontWeight.Medium,
             textDecoration = if (day == today) TextDecoration.Underline else null,
             color = date, maxLines = 1, softWrap = false,
         )
+        if (month == null) Number(MaterialTheme.typography.bodyMedium)
+        else with(LocalDensity.current) {
+            // Two lines in one square, which doesn't grow with large text, so neither do they.
+            fun TextStyle.fixed(size: Dp, line: Dp) = copy(fontSize = size.toSp(), lineHeight = line.toSp(), letterSpacing = 0.sp)
+            Column(Modifier.padding(bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(month, style = MaterialTheme.typography.labelSmall.fixed(9.dp, 10.dp), color = date, maxLines = 1, softWrap = false)
+                Number(MaterialTheme.typography.bodyMedium.fixed(13.dp, 14.dp))
+            }
+        }
         if (due > 0) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (selected) 1.dp else 4.dp).size(5.dp).clip(CircleShape).background(if (level >= 3) date else p.warning))
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (selected || month != null) 1.dp else 4.dp).size(5.dp).clip(CircleShape).background(if (level >= 3) date else p.warning))
         }
     }
 }

@@ -202,7 +202,7 @@ object WidgetRenderer {
 
     private fun monthly(context: Context, v: RemoteViews, widgetId: Int, bp: Breakpoint, d: WidgetSnapshot, p: MnyboxdPalette) {
         v.setOnClickPendingIntent(android.R.id.background, openApp(context, widgetId, WidgetKind.MONTHLY, MainActivity.ACTION_OPEN_BUDGETS))
-        v.text(R.id.label, "Spent in ${d.monthLabel}", p.textMuted)
+        v.text(R.id.label, d.spentLabel, p.textMuted)
         v.text(R.id.amount, Money.format(d.spentMonthPaise), p.text)
         val fraction = d.budgetFraction
         val barColor = when {

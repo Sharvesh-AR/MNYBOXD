@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import androidx.activity.ComponentActivity
 import android.content.Context
 import android.graphics.Bitmap
@@ -233,8 +234,8 @@ class ScreenshotTest {
         for (i in 1..5) { shot("year-$i"); if (i < 5) compose.onNodeWithText("Next").performClick() }
         back()
         val zone = java.time.ZoneId.systemDefault()
-        val records = runBlocking { container.repositories.transactions.observeSpendRecords(io.github.sharveshar.mnyboxd.domain.insights.YearMath.range(LocalDate.now().year, zone)).first() }
-        val story = io.github.sharveshar.mnyboxd.domain.insights.YearMath.story(records, LocalDate.now().year, LocalDate.now(), zone)!!
+        val records = runBlocking { container.repositories.transactions.observeSpendRecords(io.github.sharveshar.mnyboxd.domain.insights.YearMath.range(LocalDate.now().year, zone, MonthStart.FIRST)).first() }
+        val story = io.github.sharveshar.mnyboxd.domain.insights.YearMath.story(records, LocalDate.now().year, LocalDate.now(), zone, MonthStart.FIRST)!!
         for (amounts in listOf(true, false)) {
             File(out, "year-share-$amounts.png").outputStream().use {
                 io.github.sharveshar.mnyboxd.ui.insights.YearShare.render(story, "Shopping", amounts).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
@@ -291,7 +292,7 @@ class ScreenshotTest {
         compose.setContent {
             MnyboxdTheme(dark = dark) {
                 androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                    io.github.sharveshar.mnyboxd.ui.insights.SpendingCalendarCard(month, daily, month.atDay(24), events)
+                    io.github.sharveshar.mnyboxd.ui.insights.SpendingCalendarCard(month, MonthStart.FIRST, daily, month.atDay(24), events)
                 }
             }
         }

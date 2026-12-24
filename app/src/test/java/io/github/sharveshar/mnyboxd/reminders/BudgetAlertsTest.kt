@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.reminders
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
@@ -20,6 +21,7 @@ import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -206,6 +208,27 @@ class BudgetAlertsTest {
         limit(1_000, food)
         record(850)
         sync()
+        assertTrue(showing().isEmpty())
+    }
+
+    @Test fun `changing the day months start on isn't news, but spending afterwards is`() {
+        limit(1_000)
+        record(850, at = evening.withMonth(11).withDayOfMonth(26))
+        record(50)
+        sync()
+        assertTrue("November's, so far", showing().isEmpty())
+        io { prefs.setMonthStart(MonthStart(25)) }
+        sync()
+        assertTrue("90% of 25 Nov to 24 Dec, but it was spent before", showing().isEmpty())
+        // A check that was already running with the old months doesn't bring its own back.
+        val seen = io { prefs.preferences.first() }.budgetSeen
+        io { prefs.setBudgetSeen("old", MonthStart.FIRST) }
+        assertEquals(seen, io { prefs.preferences.first() }.budgetSeen)
+        record(100)
+        sync()
+        assertEquals(listOf("Monthly budget is used up (100%)" to "Nothing left this month"), showing())
+        // Payday: a new month, with nothing spent in it.
+        sync(evening.plusDays(1))
         assertTrue(showing().isEmpty())
     }
 }

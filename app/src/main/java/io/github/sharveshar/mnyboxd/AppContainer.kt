@@ -3,12 +3,13 @@
 
 package io.github.sharveshar.mnyboxd
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetWindows
 import io.github.sharveshar.mnyboxd.reminders.BudgetAlerts
 import io.github.sharveshar.mnyboxd.reminders.LoanReminders
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
-import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import android.app.Application
@@ -43,15 +44,21 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Repositories bound to one open database instance. */
-class Repositories(db: MnyboxdDatabase, receiptsDir: java.io.File? = null) {
+class Repositories(
+    db: MnyboxdDatabase,
+    receiptsDir: java.io.File? = null,
+    /** Settings → Month starts on. Every screen's months follow it, so it travels with the data. */
+    val monthStart: Flow<MonthStart> = flowOf(MonthStart.FIRST),
+) {
     val accounts = AccountRepository(db)
     val balances = io.github.sharveshar.mnyboxd.data.repo.BalanceFixer(db)
     val categories = CategoryRepository(db)
-    val transactions = TransactionRepository(db)
+    val transactions = TransactionRepository(db, monthStart = monthStart)
     val budgets = BudgetRepository(db)
     val goals = GoalRepository(db)
     val subscriptions = SubscriptionRepository(db)
@@ -103,7 +110,10 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
             val db = (databaseManager.state.value as? DatabaseState.Ready)?.database
                 ?: error("Database is not open")
             cached?.let { if (it.first === db) return it.second }
-            return Repositories(db, io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository.dir(appContext)).also { cached = db to it }
+            return Repositories(
+                db, io.github.sharveshar.mnyboxd.data.repo.AttachmentRepository.dir(appContext),
+                preferences.preferences.map { it.monthStart }.distinctUntilChanged(),
+            ).also { cached = db to it }
         }
 
     /**
@@ -210,14 +220,16 @@ class AppContainer(context: Context, private val testUpdater: AppUpdater? = null
                 }
             }
         }
-        // Budget alerts follow spending, budgets, the day and their own switch.
+        // Budget alerts follow spending, budgets, the day, the day months start on and their own switch.
         appScope.launch {
             databaseManager.state.collectLatest { state ->
                 if (state !is DatabaseState.Ready) return@collectLatest
                 try {
                     val repos = repositories
                     combine(
-                        Today.date.flatMapLatest { day -> repos.transactions.observeSpendRecords(BudgetWindows.around(YearMonth.from(day)).range(ZoneId.systemDefault())) },
+                        combine(Today.date, repos.monthStart, ::Pair).flatMapLatest { (day, start) ->
+                            repos.transactions.observeSpendRecords(BudgetWindows.around(start.monthOf(day), start).range(ZoneId.systemDefault()))
+                        },
                         repos.budgets.observeBook(),
                         preferences.preferences.map { it.budgetAlerts }.distinctUntilChanged(),
                     ) { _, _, _ -> }

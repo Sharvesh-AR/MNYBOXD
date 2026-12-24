@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
@@ -64,7 +65,7 @@ class InsightsTest {
     }
 
     @Test fun `month range is half open in local zone`() {
-        val range = TimeRange.month(YearMonth.of(2026, 11), zone)
+        val range = MonthStart.FIRST.range(YearMonth.of(2026, 11), zone)
         assertEquals(at("2026-11-01", 0), range.startMillis)
         assertEquals(at("2026-12-01", 0), range.endMillis)
         assert(at("2026-11-30", 23) in range)
@@ -77,17 +78,17 @@ class InsightsTest {
             rec(TransactionType.INCOME, 5_000, date = "2026-10-11"),
             rec(TransactionType.EXPENSE, 2_000, date = "2026-11-10"),
         )
-        val totals = Insights.monthlyTotals(r, listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11), YearMonth.of(2026, 12)), zone)
+        val totals = Insights.monthlyTotals(r, listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11), YearMonth.of(2026, 12)), zone, MonthStart.FIRST)
         assertEquals(listOf(1_000L, 2_000L, 0L), totals.map { it.spentPaise })
         assertEquals(listOf(5_000L, 0L, 0L), totals.map { it.incomePaise })
     }
 
     @Test fun `daily average counts only elapsed days in current month`() {
         val today = LocalDate.parse("2026-11-07")
-        assertEquals(1_000L, Insights.dailyAverage(7_000, YearMonth.of(2026, 11), today))
-        assertEquals(1_000L, Insights.dailyAverage(31_000, YearMonth.of(2026, 10), today))
-        assertEquals(0L, Insights.dailyAverage(31_000, YearMonth.of(2026, 12), today))
-        assertEquals(143L, Insights.dailyAverage(1_000, YearMonth.of(2026, 11), today)) // 142.86 → 143
+        assertEquals(1_000L, Insights.dailyAverage(7_000, DateSpan.month(YearMonth.of(2026, 11)), today))
+        assertEquals(1_000L, Insights.dailyAverage(31_000, DateSpan.month(YearMonth.of(2026, 10)), today))
+        assertEquals(0L, Insights.dailyAverage(31_000, DateSpan.month(YearMonth.of(2026, 12)), today))
+        assertEquals(143L, Insights.dailyAverage(1_000, DateSpan.month(YearMonth.of(2026, 11)), today)) // 142.86 → 143
     }
 
     @Test fun `the daily average of any days leaves out the ones still to come`() {
@@ -168,19 +169,19 @@ class InsightsTest {
             rec(TransactionType.EXPENSE, 1_000_00, date = "2026-10-05"),
             rec(TransactionType.EXPENSE, 7_000_00, date = "2026-10-20"),
         )
-        val m = Insights.monthRecap(r, YearMonth.of(2026, 11), LocalDate.parse("2026-11-11"), zone)
+        val m = Insights.monthRecap(r, YearMonth.of(2026, 11), LocalDate.parse("2026-11-11"), zone, MonthStart.FIRST)
         assertEquals(11, m.elapsedDays)
         assertEquals(30, m.totalDays)
         assertEquals(3_000_00L, m.spentPaise)
         assertEquals(1_000_00L, m.previousPaise)
         assertEquals(10, m.noSpendDays)
         // A finished month is compared with all of the month before.
-        val oct = Insights.monthRecap(r, YearMonth.of(2026, 10), LocalDate.parse("2026-11-11"), zone)
+        val oct = Insights.monthRecap(r, YearMonth.of(2026, 10), LocalDate.parse("2026-11-11"), zone, MonthStart.FIRST)
         assertEquals(31, oct.elapsedDays)
         assertEquals(8_000_00L, oct.spentPaise)
         // March has more days than February: compared with the whole of February.
         val feb = listOf(rec(TransactionType.EXPENSE, 400_00, date = "2026-02-27"), rec(TransactionType.EXPENSE, 100_00, date = "2026-03-31"))
-        assertEquals(400_00L, Insights.monthRecap(feb, YearMonth.of(2026, 3), LocalDate.parse("2026-04-02"), zone).previousPaise)
+        assertEquals(400_00L, Insights.monthRecap(feb, YearMonth.of(2026, 3), LocalDate.parse("2026-04-02"), zone, MonthStart.FIRST).previousPaise)
     }
 
     @Test fun `recap of a quiet period has no top category or change`() {
@@ -192,5 +193,34 @@ class InsightsTest {
         assertNull(w.busiestDay)
         assertEquals(7, w.noSpendDays)
         assertEquals(false, w.hasSpending)
+    }
+
+    @Test fun `a month from salary to salary adds up its own days`() {
+        val salary = MonthStart(25)
+        val dec = YearMonth.of(2026, 12)
+        val r = listOf(
+            rec(TransactionType.EXPENSE, 700_00, date = "2026-10-26"),
+            rec(TransactionType.EXPENSE, 200_00, date = "2026-11-20"),
+            rec(TransactionType.INCOME, 50_000_00, date = "2026-11-25", hour = 0),
+            rec(TransactionType.EXPENSE, 1_000_00, date = "2026-11-26"),
+            rec(TransactionType.EXPENSE, 500_00, date = "2026-12-24", hour = 23),
+            rec(TransactionType.EXPENSE, 9_000_00, date = "2026-12-25", hour = 0),
+        )
+        val totals = Insights.monthlyTotals(r, listOf(dec.minusMonths(1), dec, dec.plusMonths(1)), zone, salary)
+        assertEquals(listOf(900_00L, 1_500_00L, 9_000_00L), totals.map { it.spentPaise })
+        assertEquals(listOf(0L, 50_000_00L, 0L), totals.map { it.incomePaise })
+
+        // Two days in, against the first two days of November: 25 and 26 October.
+        val early = Insights.monthRecap(r, dec, LocalDate.parse("2026-11-26"), zone, salary)
+        assertEquals(2, early.elapsedDays)
+        assertEquals(LocalDate.parse("2026-11-25"), early.start)
+        assertEquals(1_000_00L, early.spentPaise)
+        assertEquals(700_00L, early.previousPaise)
+        assertEquals(1, early.noSpendDays)
+        val over = Insights.monthRecap(r, dec, LocalDate.parse("2026-12-25"), zone, salary)
+        assertEquals(30, over.elapsedDays)
+        assertEquals(1_500_00L, over.spentPaise)
+        assertEquals(900_00L, over.previousPaise)
+        assertEquals("not started yet", 0, Insights.monthRecap(r, dec, LocalDate.parse("2026-11-24"), zone, salary).elapsedDays)
     }
 }

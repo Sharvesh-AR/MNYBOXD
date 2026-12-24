@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.sharveshar.mnyboxd.Repositories
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.TransactionRow
 import io.github.sharveshar.mnyboxd.data.repo.TransactionFilter
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
@@ -35,13 +36,28 @@ import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
 import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 
 enum class DatePreset(val label: String) {
     ALL("All time"), THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_3_MONTHS("Last 3 months"), THIS_YEAR("This year"),
     /** Any days, picked from the calendar: [TransactionsUiState.span]. */
-    CUSTOM("Choose dates")
+    CUSTOM("Choose dates");
+
+    /** The days it means today, or null for all of them ([CUSTOM] has its own). */
+    fun days(today: LocalDate, start: MonthStart): DateSpan? {
+        val month = start.monthOf(today)
+        return when (this) {
+            ALL, CUSTOM -> null
+            THIS_MONTH -> start.span(month)
+            LAST_MONTH -> start.span(month.minusMonths(1))
+            LAST_3_MONTHS -> DateSpan(start.first(month.minusMonths(2)), start.last(month))
+            THIS_YEAR -> start.year(month.year)
+        }
+    }
+
+    /** "This month", with its days when months don't start on the 1st. */
+    fun option(today: LocalDate, start: MonthStart): String =
+        listOfNotNull(label, days(today, start)?.takeUnless { start.isCalendar }?.let { Formats.span(it, today, start) }).joinToString(" · ")
 }
 
 /** A category and dates for Activity to show, from a row in Insights. */
@@ -66,6 +82,8 @@ data class TransactionsUiState(
     val datePreset: DatePreset = DatePreset.ALL,
     /** The days picked, with [DatePreset.CUSTOM]. */
     val span: DateSpan? = null,
+    /** The day months start on. */
+    val start: MonthStart = MonthStart.FIRST,
     /** What the dates shown are called; null for all time. */
     val dateLabel: String? = null,
     val accounts: List<AccountUi> = emptyList(),
@@ -106,21 +124,23 @@ class TransactionsViewModel(
     private val maxFlow = handle.getStateFlow<Long?>(KEY_MAX, null)
 
     private data class Extra(val tripId: Long?, val min: Long?, val max: Long?)
-    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val span: DateSpan?, val today: LocalDate, val extra: Extra = Extra(null, null, null))
+    private data class Dates(val picked: String, val today: LocalDate, val start: MonthStart)
+    private data class Criteria(val query: String, val type: TransactionType?, val accountId: Long?, val categoryId: Long?, val preset: DatePreset, val span: DateSpan?, val today: LocalDate, val start: MonthStart, val extra: Extra = Extra(null, null, null))
 
     private val criteria = combine(
         // Typed text is debounced; an empty query (first load, cleared search) applies immediately.
         queryFlow.debounce { if (it.isEmpty()) 0L else 180L }.distinctUntilChanged(),
         typeFlow, accountFlow, categoryFlow,
-        combine(datesFlow, Today.date, combine(tripFlow, minFlow, maxFlow, ::Extra)) { d, t, e -> Triple(d, t, e) },
-    ) { q, t, a, c, (dates, today, extra) ->
+        combine(combine(datesFlow, Today.date, repos.monthStart, ::Dates), combine(tripFlow, minFlow, maxFlow, ::Extra), ::Pair),
+    ) { q, t, a, c, (picked, extra) ->
+        val (dates, today, start) = picked
         val span = DateSpan.parse(dates)
         val preset = if (span != null) DatePreset.CUSTOM else DatePreset.entries.firstOrNull { it.name == dates && it != DatePreset.CUSTOM } ?: DatePreset.ALL
-        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, preset, span, today, extra)
+        Criteria(q, t?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }, a, c, preset, span, today, start, extra)
     }
 
     val state: StateFlow<TransactionsUiState> = criteria.flatMapLatest { cr ->
-        val (from, to) = range(cr.preset, cr.span, cr.today)
+        val (from, to) = range(cr.span ?: cr.preset.days(cr.today, cr.start))
         combine(
             repos.transactions.observeFiltered(TransactionFilter(cr.type, cr.accountId, cr.categoryId, from, to, cr.query, cr.extra.tripId, cr.extra.min, cr.extra.max), LIMIT),
             repos.accounts.observeWithBalances().map(AccountUi::from),
@@ -137,7 +157,8 @@ class TransactionsViewModel(
                 categoryId = cr.categoryId,
                 datePreset = cr.preset,
                 span = cr.span,
-                dateLabel = cr.span?.let { Formats.span(it, cr.today) } ?: cr.preset.takeIf { it != DatePreset.ALL }?.label,
+                start = cr.start,
+                dateLabel = cr.span?.let { Formats.span(it, cr.today, cr.start) } ?: cr.preset.takeIf { it != DatePreset.ALL }?.label,
                 accounts = accounts,
                 categories = cats.map(CategoryUi::from),
                 totalCount = rows.size,
@@ -190,19 +211,8 @@ class TransactionsViewModel(
         setQuery(""); setType(null); setAccount(null); setCategory(null); setPreset(DatePreset.ALL); setTrip(null); setAmountRange(null, null)
     }
 
-    private fun range(p: DatePreset, span: DateSpan?, today: LocalDate): Pair<Long, Long> {
-        val z = zone()
-        fun start(d: LocalDate) = d.atStartOfDay(z).toInstant().toEpochMilli()
-        val month = YearMonth.from(today)
-        return when (p) {
-            DatePreset.ALL -> 0L to Long.MAX_VALUE
-            DatePreset.CUSTOM -> span?.let { TimeRange.span(it, z) }.let { r -> if (r == null) 0L to Long.MAX_VALUE else r.startMillis to r.endMillis }
-            DatePreset.THIS_MONTH -> start(month.atDay(1)) to start(month.plusMonths(1).atDay(1))
-            DatePreset.LAST_MONTH -> start(month.minusMonths(1).atDay(1)) to start(month.atDay(1))
-            DatePreset.LAST_3_MONTHS -> start(month.minusMonths(2).atDay(1)) to start(month.plusMonths(1).atDay(1))
-            DatePreset.THIS_YEAR -> start(LocalDate.of(today.year, 1, 1)) to start(LocalDate.of(today.year + 1, 1, 1))
-        }
-    }
+    private fun range(days: DateSpan?): Pair<Long, Long> =
+        if (days == null) 0L to Long.MAX_VALUE else TimeRange.span(days, zone()).let { it.startMillis to it.endMillis }
 
     private fun group(rows: List<TransactionRow>, today: LocalDate): List<DayGroup> {
         val z = zone()

@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.AccountEntity
 import io.github.sharveshar.mnyboxd.data.db.RecurringEntity
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
@@ -17,10 +19,10 @@ import java.time.YearMonth
 
 class CalendarMathTest {
     @Test fun `weeks start on Monday and pad the ends`() {
-        val weeks = CalendarMath.weeks(YearMonth.of(2027, 2)) // 1 Feb 2027 is a Monday
+        val weeks = CalendarMath.weeks(DateSpan.month(YearMonth.of(2027, 2))) // 1 Feb 2027 is a Monday
         assertEquals(4, weeks.size)
         assertEquals(LocalDate.of(2027, 2, 1), weeks[0][0])
-        val dec = CalendarMath.weeks(YearMonth.of(2026, 12)) // starts on a Tuesday
+        val dec = CalendarMath.weeks(DateSpan.month(YearMonth.of(2026, 12))) // starts on a Tuesday
         assertNull(dec[0][0])
         assertEquals(LocalDate.of(2026, 12, 1), dec[0][1])
         assertEquals(31, dec.flatten().count { it != null })
@@ -39,8 +41,23 @@ class CalendarMathTest {
             nextDate = "2026-12-04", endDate = null, autoAdd = true, status = RecurringStatus.ACTIVE, createdAt = 0, updatedAt = 0,
         )
         val card = AccountEntity(id = 2, name = "Amex", type = AccountType.CREDIT_CARD, dueDay = 31, createdAt = 0)
-        val events = CalendarMath.events(YearMonth.of(2027, 2), listOf(rule), emptyList(), listOf(card))
+        val events = CalendarMath.events(DateSpan.month(YearMonth.of(2027, 2)), listOf(rule), emptyList(), listOf(card))
         assertEquals(4, events.count { (_, e) -> e.any { it.text == "Maid" } })
         assertEquals("Amex bill due", events[LocalDate.of(2027, 2, 28)]!!.single().text)
+    }
+
+    @Test fun `a month from salary to salary shows its own days, and bills from both sides of the 1st`() {
+        val days = MonthStart(25).span(YearMonth.of(2026, 12)) // Wednesday 25 Nov to Thursday 24 Dec
+        val weeks = CalendarMath.weeks(days)
+        assertEquals(LocalDate.of(2026, 11, 25), weeks[0][2])
+        assertNull(weeks[0][1])
+        assertEquals(LocalDate.of(2026, 12, 24), weeks.last()[3])
+        assertEquals(30, weeks.flatten().count { it != null })
+        fun card(id: Long, name: String, due: Int) = AccountEntity(id = id, name = name, type = AccountType.CREDIT_CARD, dueDay = due, createdAt = 0)
+        val events = CalendarMath.events(days, emptyList(), emptyList(), listOf(card(1, "Late", 28), card(2, "Early", 5), card(3, "Last", 31)))
+        assertEquals(
+            mapOf(LocalDate.of(2026, 11, 28) to "Late bill due", LocalDate.of(2026, 12, 5) to "Early bill due", LocalDate.of(2026, 11, 30) to "Last bill due"),
+            events.mapValues { it.value.single().text },
+        )
     }
 }

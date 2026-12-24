@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -197,7 +198,7 @@ class CategoryToActivityTest {
         compose.onNode(hasText("To ", substring = true) and isSelected().not()).performClick()
         val today = LocalDate.now()
         compose.onNode(hasText("Apply")).performClick()
-        val span = Formats.span(DateSpan.of(today.withDayOfMonth(1), today), today)
+        val span = Formats.span(DateSpan.of(today.withDayOfMonth(1), today), today, MonthStart.FIRST)
         appears(hasText(span))
         compose.waitUntil(10_000) { runCatching { scrollTo(foodRow) }.isSuccess }
         compose.onNode(foodRow).performClick()

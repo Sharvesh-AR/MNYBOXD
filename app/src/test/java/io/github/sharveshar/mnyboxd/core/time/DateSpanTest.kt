@@ -15,7 +15,7 @@ import java.time.YearMonth
 class DateSpanTest {
     private fun d(text: String) = LocalDate.parse(text)
     private fun span(a: String, b: String) = DateSpan.of(d(a), d(b))
-    private fun label(a: String, b: String) = Formats.span(span(a, b), d("2026-12-24"))
+    private fun label(a: String, b: String) = Formats.span(span(a, b), d("2026-12-24"), MonthStart.FIRST)
 
     @Test fun `both ends count`() {
         assertEquals(1, span("2026-12-24", "2026-12-24").days)

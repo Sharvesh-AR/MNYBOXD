@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.core.time.SelectableRange
 import io.github.sharveshar.mnyboxd.ui.common.Formats
 import io.github.sharveshar.mnyboxd.ui.theme.Mnyboxd
@@ -44,18 +45,19 @@ fun DateSpanPopup(
     anchor: OriginAnchor?,
     initial: DateSpan?,
     today: LocalDate,
+    start: MonthStart,
     onDismiss: () -> Unit,
     onApply: (DateSpan) -> Unit,
 ) {
-    OriginPopup(visible = visible, anchor = anchor, onDismissRequest = onDismiss) { DateSpanPicker(initial, today, onDismiss, onApply) }
+    OriginPopup(visible = visible, anchor = anchor, onDismissRequest = onDismiss) { DateSpanPicker(initial, today, start, onDismiss, onApply) }
 }
 
 /** What the pop-up holds. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DateSpanPicker(initial: DateSpan?, today: LocalDate, onCancel: () -> Unit, onApply: (DateSpan) -> Unit) {
+internal fun DateSpanPicker(initial: DateSpan?, today: LocalDate, start: MonthStart, onCancel: () -> Unit, onApply: (DateSpan) -> Unit) {
     // A whole month may still be running, but the calendar stops at today.
-    var from by rememberSaveable { mutableStateOf(minOf(initial?.from ?: today.withDayOfMonth(1), today)) }
+    var from by rememberSaveable { mutableStateOf(minOf(initial?.from ?: start.first(start.monthOf(today)), today)) }
     var to by rememberSaveable { mutableStateOf(minOf(initial?.to ?: today, today)) }
     var pickingLast by rememberSaveable { mutableStateOf(false) }
     // Counts taps on the two chips: each opens the calendar on that day's month.
@@ -92,7 +94,7 @@ internal fun DateSpanPicker(initial: DateSpan?, today: LocalDate, onCancel: () -
             )
         }
         Text(
-            "${Formats.span(span, today)} · ${if (span.days == 1) "1 day" else "${span.days} days"}",
+            "${Formats.span(span, today, start)} · ${if (span.days == 1) "1 day" else "${span.days} days"}",
             style = MaterialTheme.typography.bodyMedium,
             color = Mnyboxd.colors.muted,
             // Its own node, so a screen reader says the new dates and not the whole card again.

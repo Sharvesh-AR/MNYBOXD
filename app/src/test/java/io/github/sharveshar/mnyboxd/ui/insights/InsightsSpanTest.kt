@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
@@ -158,7 +159,7 @@ class InsightsSpanTest {
         assertNull(vm.picked.value)
 
         vm.setSpan(span)
-        appears(Formats.span(span, today))
+        appears(Formats.span(span, today, MonthStart.FIRST))
         await { vm.span.value?.hasData == true }
         compose.waitForIdle()
         compose.onNodeWithText("₹700").assertIsDisplayed()

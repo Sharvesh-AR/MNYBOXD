@@ -3,6 +3,8 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import java.time.LocalDate
 import java.time.YearMonth
@@ -72,12 +74,13 @@ object Places {
         return PlaceBook(places, unnoted)
     }
 
-    fun report(book: PlaceBook, month: YearMonth, today: LocalDate, zone: ZoneId): PlacesReport {
-        val range = TimeRange.month(month, zone)
+    fun report(book: PlaceBook, month: YearMonth, today: LocalDate, zone: ZoneId, start: MonthStart): PlacesReport {
+        val range = start.range(month, zone)
         val previous = month.minusMonths(1)
         // A running month is compared with the same days of the one before, not all of it.
-        val sameDays = month == YearMonth.from(today) && today.dayOfMonth < previous.lengthOfMonth()
-        val before = if (sameDays) TimeRange.days(previous.atDay(1), today.dayOfMonth, zone) else TimeRange.month(previous, zone)
+        val soFar = if (month == start.monthOf(today)) DateSpan(start.first(month), today).days else Int.MAX_VALUE
+        val sameDays = soFar < start.days(previous)
+        val before = if (sameDays) TimeRange.days(start.first(previous), soFar, zone) else start.range(previous, zone)
         val loose = book.unnoted.filter { it.occurredAt in range }
         return PlacesReport(month, rows(book, range, before), net(loose).coerceAtLeast(0), times(loose), sameDays)
     }
@@ -92,9 +95,9 @@ object Places {
     }.sortedWith(compareByDescending<PlaceMonth> { it.spentPaise }.thenBy { it.place.key })
 
     /** The place's spending in each of the [count] months ending with [last], oldest first. */
-    fun monthly(place: Place, last: YearMonth, count: Int, zone: ZoneId): List<Pair<YearMonth, Long>> =
+    fun monthly(place: Place, last: YearMonth, count: Int, zone: ZoneId, start: MonthStart): List<Pair<YearMonth, Long>> =
         (count - 1 downTo 0).map { last.minusMonths(it.toLong()) }.map { m ->
-            val range = TimeRange.month(m, zone)
+            val range = start.range(m, zone)
             m to net(place.records.filter { it.occurredAt in range }).coerceAtLeast(0)
         }
 

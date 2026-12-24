@@ -3,9 +3,13 @@
 
 package io.github.sharveshar.mnyboxd.data.repo
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.insights.Places
 import io.github.sharveshar.mnyboxd.domain.insights.PlaceBook
 import androidx.room.withTransaction
@@ -32,7 +36,6 @@ import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 
 /** A save took a budget past 80% or 100% of its day, week or month ([categoryName] null = overall). */
@@ -68,6 +71,8 @@ class TransactionRepository(
     private val db: MnyboxdDatabase,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The day the user's months start on, for the budget notice after a save. */
+    private val monthStart: Flow<MonthStart> = flowOf(MonthStart.FIRST),
 ) {
     private val dao = db.transactionDao()
 
@@ -125,11 +130,19 @@ class TransactionRepository(
      *   returns [SaveResult.Duplicate] instead of inserting a second record.
      * @param editingId id of the record being edited, or null to insert.
      */
-    suspend fun save(draft: TransactionDraft, clientRef: String, editingId: Long? = null): SaveResult = db.withTransaction {
-        if (editingId == null) {
-            dao.findIdByClientRef(clientRef)?.let { return@withTransaction SaveResult.Duplicate(it) }
+    suspend fun save(draft: TransactionDraft, clientRef: String, editingId: Long? = null): SaveResult =
+        // Off the main thread from the start: between the tap and the write, nothing waits for the screen.
+        withContext(Dispatchers.Default) {
+            // Read before the transaction, which holds the database.
+            val start = monthStart.first()
+            db.withTransaction { store(draft, clientRef, editingId, start) }
         }
-        val existing = editingId?.let { dao.getById(it) ?: return@withTransaction SaveResult.Invalid(listOf(ValidationError.NOT_FOUND)) }
+
+    private suspend fun store(draft: TransactionDraft, clientRef: String, editingId: Long?, start: MonthStart): SaveResult {
+        if (editingId == null) {
+            dao.findIdByClientRef(clientRef)?.let { return SaveResult.Duplicate(it) }
+        }
+        val existing = editingId?.let { dao.getById(it) ?: return SaveResult.Invalid(listOf(ValidationError.NOT_FOUND)) }
 
         val accounts = db.accountDao().getAll().associate { it.id to AccountRef(it.id, it.type, it.archived, it.linkedAccountId) }
         val categories = db.categoryDao().getAll().associate { it.id to CategoryRef(it.id, it.kind, it.archived) }
@@ -141,19 +154,19 @@ class TransactionRepository(
         val now = clock()
 
         val result = TransactionRules.resolve(draft, accounts, categories, now, refundOriginal, editing = editingId != null)
-        if (result is RuleResult.Invalid) return@withTransaction SaveResult.Invalid(result.errors)
+        if (result is RuleResult.Invalid) return SaveResult.Invalid(result.errors)
         val t = (result as RuleResult.Valid).transaction
 
         if (existing != null) {
             val refunded = dao.refundedTotal(existing.id, -1)
             if (refunded > 0 && (t.type != TransactionType.EXPENSE || t.amountPaise < refunded)) {
-                return@withTransaction SaveResult.Invalid(listOf(ValidationError.HAS_REFUNDS))
+                return SaveResult.Invalid(listOf(ValidationError.HAS_REFUNDS))
             }
         }
 
         // Each budget is judged on the day, week or month the entry falls in.
         val date = Instant.ofEpochMilli(t.occurredAt).atZone(zone()).toLocalDate()
-        val before = if (affectsBudgets(t.type)) budgetStatuses(date) else emptyMap()
+        val before = if (affectsBudgets(t.type)) budgetStatuses(date, start) else emptyMap()
 
         val entity = TransactionEntity(
             id = existing?.id ?: 0,
@@ -184,10 +197,10 @@ class TransactionRepository(
         }
 
         val alert = if (affectsBudgets(t.type)) {
-            val after = budgetStatuses(date)
+            val after = budgetStatuses(date, start)
             worstCrossing(before, after, t.categoryId)
         } else null
-        SaveResult.Saved(id, alert)
+        return SaveResult.Saved(id, alert)
     }
 
     /** Past notes and their categories, newest first, for guessing the next one. */
@@ -245,11 +258,11 @@ class TransactionRepository(
      * Each budget that applies on [date], keyed by category id (null = overall), with its status
      * over the day, week or month containing [date].
      */
-    private suspend fun budgetStatuses(date: LocalDate): Map<Long?, Pair<BudgetPeriod, BudgetStatus>> {
-        val month = YearMonth.from(date)
+    private suspend fun budgetStatuses(date: LocalDate, start: MonthStart): Map<Long?, Pair<BudgetPeriod, BudgetStatus>> {
+        val month = start.monthOf(date)
         val budgets = BudgetBook(db.budgetDao().getAll(), db.budgetDao().getOverridesFor(month.toString())).forMonth(month)
         if (budgets.isEmpty()) return emptyMap()
-        val windows = budgets.associate { it.categoryId to BudgetWindows.of(it.period, date) }
+        val windows = budgets.associate { it.categoryId to BudgetWindows.of(it.period, date, start) }
         val from = windows.values.minOf { it.start }
         val to = windows.values.maxOf { it.end }
         val records = dao.getSpendRecords(from.atStartOfDay(zone()).toInstant().toEpochMilli(), to.atStartOfDay(zone()).toInstant().toEpochMilli())

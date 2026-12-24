@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.prefs.BillStay
 import io.github.sharveshar.mnyboxd.data.prefs.BillSpeed
 import android.content.ContentResolver
@@ -19,10 +20,12 @@ import io.github.sharveshar.mnyboxd.data.backup.BackupValidator
 import io.github.sharveshar.mnyboxd.data.prefs.PreferencesRepository
 import io.github.sharveshar.mnyboxd.data.prefs.UserPreferences
 import io.github.sharveshar.mnyboxd.domain.insights.Insights
-import io.github.sharveshar.mnyboxd.domain.insights.TimeRange
+import io.github.sharveshar.mnyboxd.domain.insights.range
+import io.github.sharveshar.mnyboxd.ui.common.Today
 import io.github.sharveshar.mnyboxd.ui.theme.ThemeChoice
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStreamWriter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 sealed interface BackupFlow {
     data object Idle : BackupFlow
@@ -62,11 +66,13 @@ class SettingsViewModel(
     fun setTheme(choice: ThemeChoice) = viewModelScope.launch { prefs.setTheme(choice) }
 
     /** This month's real spending, shown in the theme previews (null until loaded). */
-    val monthSpend: StateFlow<Long?> = repos.transactions
-        .observeSpendRecords(TimeRange.month(YearMonth.now(), ZoneId.systemDefault()))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val monthSpend: StateFlow<Long?> = combine(Today.date, repos.monthStart) { today, start -> start.range(start.monthOf(today), ZoneId.systemDefault()) }
+        .flatMapLatest(repos.transactions::observeSpendRecords)
         .map { Insights.netSpend(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setSecureScreen(enabled: Boolean) = viewModelScope.launch { prefs.setSecureScreen(enabled) }
+    fun setMonthStart(start: MonthStart) = viewModelScope.launch { prefs.setMonthStart(start) }
     fun setBudgetAlerts(on: Boolean) = viewModelScope.launch { prefs.setBudgetAlerts(on) }
     fun setLoanReminders(on: Boolean) = viewModelScope.launch { prefs.setLoanReminders(on) }
     fun setBillsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBillsEnabled(enabled) }

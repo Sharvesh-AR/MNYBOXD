@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.settings
 
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Backup
 import io.github.sharveshar.mnyboxd.ui.components.SelectChip
@@ -126,7 +127,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-private enum class SettingsPopup { NONE, EXPORT_PASSWORD, IMPORT_PASSWORD, CSV_WARNING, RESET_WARNING }
+private enum class SettingsPopup { NONE, EXPORT_PASSWORD, IMPORT_PASSWORD, CSV_WARNING, RESET_WARNING, MONTH_START }
 
 @Composable
 fun SettingsScreen(
@@ -154,6 +155,7 @@ fun SettingsScreen(
     val importAnchor = rememberOriginAnchor()
     val csvAnchor = rememberOriginAnchor()
     val resetAnchor = rememberOriginAnchor()
+    val monthAnchor = rememberOriginAnchor()
     val restoreAnchor = importAnchor
     val updateAnchor = rememberOriginAnchor()
     var showUpdate by remember { mutableStateOf(false) }
@@ -241,6 +243,9 @@ fun SettingsScreen(
                     chevron = true,
                     onClick = onFeatures,
                 )
+
+                Group("Your month")
+                SettingRow(Icons.Rounded.CalendarMonth, "Month starts on", MonthStartWords.row(prefs.monthStart, LocalDate.now()), Modifier.originAnchor(monthAnchor)) { popup = SettingsPopup.MONTH_START }
 
                 if (prefs.has(Feature.FORECAST)) {
                     Group("Money forecast")
@@ -381,6 +386,10 @@ fun SettingsScreen(
         viewModel.holdPassword(pwd)
         popup = SettingsPopup.NONE
         exportLauncher.launch("mnyboxd-backup-${LocalDate.now()}.${BackupCodec.EXTENSION}")
+    }
+    MonthStartPopup(popup == SettingsPopup.MONTH_START, monthAnchor, prefs.monthStart, LocalDate.now(), { popup = SettingsPopup.NONE }) {
+        viewModel.setMonthStart(it)
+        popup = SettingsPopup.NONE
     }
     UpdatePopup(visible = showUpdate, anchor = updateAnchor, onClose = { showUpdate = false })
     PasswordPopup(

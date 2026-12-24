@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui.home
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.ui.components.HiddenAmount
 import io.github.sharveshar.mnyboxd.ui.components.LocalHideBalances
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -187,7 +188,7 @@ fun HomeScreen(
         item(key = "hero") {
             Column(Modifier.staggered(stagger, 0)) {
                 Row(Modifier.fillMaxWidth().padding(start = Space.gutter - Space.sm, end = Space.gutter - Space.md, top = Space.md), verticalAlignment = Alignment.CenterVertically) {
-                    MonthPicker(month = state.month, months = state.months, onPick = viewModel::pickMonth)
+                    MonthPicker(month = state.month, months = state.months, start = state.start, onPick = viewModel::pickMonth)
                     Spacer(Modifier.weight(1f))
                     if (onHideBalances != null) {
                         IconButton(onClick = { onHideBalances(!hidden) }) {
@@ -414,10 +415,10 @@ fun HomeScreen(
 
 /** "November ⌄": picks the month the budget card and the line show. */
 @Composable
-private fun MonthPicker(month: YearMonth, months: List<YearMonth>, onPick: (YearMonth) -> Unit, modifier: Modifier = Modifier) {
+private fun MonthPicker(month: YearMonth, months: List<YearMonth>, start: MonthStart, onPick: (YearMonth) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    val now = YearMonth.now()
-    fun label(m: YearMonth) = if (m.year == now.year) m.format(Formats.month) else m.format(Formats.monthYear)
+    val year = (months.firstOrNull() ?: month).year
+    fun label(m: YearMonth) = if (m.year == year) m.format(Formats.month) else m.format(Formats.monthYear)
     Box(modifier) {
         Row(
             Modifier
@@ -427,14 +428,22 @@ private fun MonthPicker(month: YearMonth, months: List<YearMonth>, onPick: (Year
                 .padding(horizontal = Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label(month), style = MaterialTheme.typography.titleSmall)
+            Column {
+                Text(label(month), style = MaterialTheme.typography.titleSmall)
+                Formats.monthDates(month, start)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Mnyboxd.colors.muted) }
+            }
             Spacer(Modifier.width(Space.xs))
             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp), containerColor = Mnyboxd.colors.cardElevated) {
             months.forEach { m ->
                 DropdownMenuItem(
-                    text = { Text(label(m), style = MaterialTheme.typography.bodyLarge, color = if (m == month) MaterialTheme.colorScheme.onSurface else Mnyboxd.colors.muted) },
+                    text = {
+                        Column {
+                            Text(label(m), style = MaterialTheme.typography.bodyLarge, color = if (m == month) MaterialTheme.colorScheme.onSurface else Mnyboxd.colors.muted)
+                            Formats.monthDates(m, start)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Mnyboxd.colors.muted) }
+                        }
+                    },
                     onClick = { open = false; onPick(m) },
                 )
             }

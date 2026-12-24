@@ -197,9 +197,9 @@ fun TransactionsScreen(viewModel: TransactionsViewModel, contentPadding: Padding
     ) { i -> viewModel.setAccount(if (i == 0) null else state.accounts[i - 1].id) }
     // Choosing "Choose dates" has already moved on to the calendar by the time this list closes.
     OptionPopup(popup == FilterPopup.DATE, dateAnchor, "Date", { if (popup == FilterPopup.DATE) popup = FilterPopup.NONE },
-        DatePreset.entries.map { it.label to (state.datePreset == it) },
+        DatePreset.entries.map { it.option(today, state.start) to (state.datePreset == it) },
     ) { i -> DatePreset.entries[i].let { if (it == DatePreset.CUSTOM) popup = FilterPopup.CALENDAR else viewModel.setPreset(it) } }
-    DateSpanPopup(popup == FilterPopup.CALENDAR, dateAnchor, state.span, today, { popup = FilterPopup.NONE }) {
+    DateSpanPopup(popup == FilterPopup.CALENDAR, dateAnchor, state.span, today, state.start, { popup = FilterPopup.NONE }) {
         viewModel.setSpan(it)
         popup = FilterPopup.NONE
     }

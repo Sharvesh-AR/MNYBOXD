@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.domain.insights
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ class PlacesTest {
     private fun r(note: String, rupees: Long, day: LocalDate = today, category: Long? = food, type: TransactionType = TransactionType.EXPENSE, hour: Int = 12) =
         PlaceRecord(++n, type, rupees * 100, note, category, day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli())
 
-    private fun report(vararg r: PlaceRecord, month: YearMonth = december, on: LocalDate = today) = Places.report(Places.book(r.toList()), month, on, zone)
+    private fun report(vararg r: PlaceRecord, month: YearMonth = december, on: LocalDate = today, start: MonthStart = MonthStart.FIRST) = Places.report(Places.book(r.toList()), month, on, zone, start)
     private fun PlacesReport.told() = rows.map { Triple(it.place.name, it.spentPaise / 100, it.times) }
 
     @Test fun `the same note in any spelling is one place, named the way it's usually written`() {
@@ -76,7 +77,7 @@ class PlacesTest {
         assertEquals(1_200_00L, later.rows.single().beforePaise)
         // The 31st is past the end of November: all of it counts.
         assertEquals(1_200_00L, report(*rows, on = LocalDate.of(2026, 12, 31)).rows.single().beforePaise)
-        assertEquals(listOf(0L, 0L, 0L, 50_00L, 1_200_00L, 900_00L), Places.monthly(now.rows.single().place, december, 6, zone).map { it.second })
+        assertEquals(listOf(0L, 0L, 0L, 50_00L, 1_200_00L, 900_00L), Places.monthly(now.rows.single().place, december, 6, zone, MonthStart.FIRST).map { it.second })
     }
 
     @Test fun `every rupee is in one place or without a note`() {
@@ -87,5 +88,22 @@ class PlacesTest {
         assertEquals(200, got.rows.sumOf { it.times } + got.unnotedTimes)
         assertEquals(got.rows.size, got.rows.map { it.place.key }.toSet().size)
         assertNull(Places.book(all).find("nowhere"))
+    }
+
+    @Test fun `places in a month from salary to salary, against as many days of the one before`() {
+        val salary = MonthStart(25)
+        val rows = arrayOf(
+            r("Swiggy", 100, LocalDate.of(2026, 10, 25), hour = 0), r("Swiggy", 40, LocalDate.of(2026, 11, 24), hour = 23),
+            r("Swiggy", 300, LocalDate.of(2026, 11, 25), hour = 0), r("Swiggy", 200, LocalDate.of(2026, 12, 24), hour = 23), r("Swiggy", 900, LocalDate.of(2026, 12, 25), hour = 0),
+        )
+        // The last day of 30, against all 31 days of the month before but its last.
+        val now = report(*rows, start = salary)
+        assertEquals(Triple("Swiggy", 500L, 2), now.told().single())
+        assertTrue(now.sameDays)
+        assertEquals(100_00L, now.rows.single().beforePaise)
+        val over = report(*rows, on = LocalDate.of(2026, 12, 25), start = salary)
+        assertEquals(false, over.sameDays)
+        assertEquals(140_00L, over.rows.single().beforePaise)
+        assertEquals(listOf(140_00L, 500_00L), Places.monthly(now.rows.single().place, december, 2, zone, salary).map { it.second })
     }
 }

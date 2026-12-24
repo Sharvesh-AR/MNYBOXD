@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.ui
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
@@ -108,7 +109,7 @@ class DateSpanUiTest {
         val s = vm.await { it.span != null }
         assertEquals(setOf("First minute", "Last minute"), notes(s))
         assertEquals(DatePreset.CUSTOM, s.datePreset)
-        assertEquals(Formats.span(DateSpan(from, to), today), s.dateLabel)
+        assertEquals(Formats.span(DateSpan(from, to), today, MonthStart.FIRST), s.dateLabel)
         assertTrue(s.hasFilters)
     }
 
@@ -159,7 +160,7 @@ class DateSpanUiTest {
         appears("Apply")
         pick(from)
         pick(to)
-        val label = Formats.span(DateSpan(from, to), today)
+        val label = Formats.span(DateSpan(from, to), today, MonthStart.FIRST)
         compose.onNodeWithText("$label · 6 days").performScrollTo().assertIsDisplayed()
         // Cancelling leaves the list alone.
         compose.onNodeWithText("Cancel").performScrollTo().performClick()

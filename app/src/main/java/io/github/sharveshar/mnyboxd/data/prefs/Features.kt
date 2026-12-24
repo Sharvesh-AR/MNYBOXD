@@ -23,7 +23,7 @@ enum class Feature(val key: String, val default: Boolean, val title: String, val
     AFFORD("afford", true, "Can I afford this?", "Check a price against your balance, budgets, goals and what's coming up"),
     FORECAST("forecast", true, "Money forecast", "Your balance over the next 30 days, with a warning on Home before it runs low"),
     YEAR("year", true, "Year recap", "Your year as a story in Insights, ready to share"),
-    RECAP("recap", true, "Monthly recap", "A notification on the 1st with last month's spending, ready to share"),
+    RECAP("recap", true, "Monthly recap", "A notification when a new month starts, with last month's spending, ready to share"),
     ;
 
     companion object {

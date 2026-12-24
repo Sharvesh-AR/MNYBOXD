@@ -3,6 +3,7 @@
 
 package io.github.sharveshar.mnyboxd.data
 
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.HangWatchdog
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.data.db.TransactionEntity
@@ -494,5 +495,18 @@ class RepositoryTest {
         assertTrue(result is DeleteResult.HasRefunds)
         assertEquals(null, removed)
         assertEquals(2, db.transactionDao().getAll().size)
+    }
+
+    @Test fun `the notice after a save follows the day months start on`() = runTest {
+        ok(budgets.setLimit(foodId, 1_000_00))
+        fun at(day: String) = java.time.LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        // It's 9 October 2025.
+        val salary = TransactionRepository(db, { zone }, { now }, kotlinx.coroutines.flow.flowOf(MonthStart(25)))
+        suspend fun spend(repo: TransactionRepository, rupees: Long, day: String) =
+            (repo.save(draft(TransactionType.EXPENSE, rupees * 100, cashId, category = foodId, at = at(day)), UUID.randomUUID().toString()) as SaveResult.Saved).alert?.percentUsed
+        assertEquals(null, spend(salary, 700, "2025-09-26"))
+        assertEquals("with the 1st, October has only this", null, spend(txs, 50, "2025-10-01"))
+        assertEquals("26 September is in this month too", 85, spend(salary, 100, "2025-10-09"))
+        assertEquals("26 September isn't", null, spend(txs, 10, "2025-10-09"))
     }
 }

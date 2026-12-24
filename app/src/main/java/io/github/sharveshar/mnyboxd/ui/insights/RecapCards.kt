@@ -169,12 +169,17 @@ fun WeekRecapCard(recap: Recap, today: LocalDate, names: Map<Long, CategoryUi>, 
 /** A month at a glance: what went out, what came in, and what stood out. */
 @Composable
 fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<Long, CategoryUi>, modifier: Modifier = Modifier, canShare: Boolean = false) {
-    val current = YearMonth.from(today) == month
+    val current = today in recap.start..recap.start.plusDays(recap.totalDays - 1L)
+    val dates = Formats.monthDates(recap)
     val previous = month.minusMonths(1).format(Formats.month)
     SectionCard(modifier, padding = Space.xl) {
         RecapHeader(
             if (current) "${month.format(Formats.month)} so far" else "${month.format(Formats.month)} recap",
-            if (current) "${recap.elapsedDays} of ${recap.totalDays} days" else month.format(Formats.monthYear),
+            when {
+                current -> listOfNotNull(dates, "${recap.elapsedDays} of ${recap.totalDays} days").joinToString(" · ")
+                dates != null -> "$dates ${month.year}"
+                else -> month.format(Formats.monthYear)
+            },
         )
         RecapAmount(recap, if (current) "the same days of $previous" else previous)
         Spacer(Modifier.height(Space.lg))
@@ -184,7 +189,7 @@ fun MonthRecapCard(recap: Recap, month: YearMonth, today: LocalDate, names: Map<
             elapsed = recap.elapsedDays,
             highlight = todayIndex,
             // Every week's start, and today, so a bar is easy to place.
-            labels = recap.daily.indices.map { i -> if (i == todayIndex || (i % 7 == 0 && (todayIndex == null || kotlin.math.abs(i - todayIndex) > 2))) "${i + 1}" else "" },
+            labels = recap.daily.indices.map { i -> if (i == todayIndex || (i % 7 == 0 && (todayIndex == null || kotlin.math.abs(i - todayIndex) > 2))) "${recap.start.plusDays(i.toLong()).dayOfMonth}" else "" },
             height = 64.dp,
         )
         Spacer(Modifier.height(Space.lg))

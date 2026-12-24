@@ -19,13 +19,16 @@ import io.github.sharveshar.mnyboxd.R
 import io.github.sharveshar.mnyboxd.StableNames
 import io.github.sharveshar.mnyboxd.appContainer
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.data.db.DatabaseState
 import io.github.sharveshar.mnyboxd.data.prefs.Feature
 import io.github.sharveshar.mnyboxd.data.repo.RecurringRepository
 import io.github.sharveshar.mnyboxd.data.repo.RecurringRun
 import io.github.sharveshar.mnyboxd.domain.insights.Insights
 import io.github.sharveshar.mnyboxd.domain.insights.Recap
+import io.github.sharveshar.mnyboxd.domain.insights.range
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
+import io.github.sharveshar.mnyboxd.ui.common.Formats
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -73,12 +76,13 @@ object DailyWork {
         }
         if (notify && prefs.has(Feature.RECAP)) {
             val today = LocalDate.now(ZoneId.systemDefault())
-            val month = YearMonth.from(today).minusMonths(1)
-            if (today.dayOfMonth <= 3 && prefs.recapNotifiedMonth != month.toString()) {
+            val start = prefs.monthStart
+            val month = recapMonth(today, start)
+            if (month != null && prefs.recapNotifiedMonth != month.toString()) {
                 val zone = ZoneId.systemDefault()
-                val from = month.minusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val recap = Insights.monthRecap(db.transactionDao().getSpendRecords(from, to), month, today, zone)
+                val from = start.range(month.minusMonths(1), zone).startMillis
+                val to = start.range(month, zone).endMillis
+                val recap = Insights.monthRecap(db.transactionDao().getSpendRecords(from, to), month, today, zone, start)
                 val top = recap.topCategoryId?.let { id -> db.categoryDao().getAll().firstOrNull { it.id == id }?.name }
                 if (recap.hasSpending || recap.incomePaise > 0) postRecap(context, recapText(recap, month, top))
                 container.preferences.setRecapNotified(month.toString())
@@ -88,11 +92,18 @@ object DailyWork {
         if (notify) BudgetAlerts.sync(context, repos, container.preferences)
     }
 
-    /** "November: ₹42,300 spent" and a line on how it went. */
+    /** The month to look back on: the one that has just ended, for the first three days of the next. Null on other days. */
+    fun recapMonth(today: LocalDate, start: MonthStart): YearMonth? {
+        val current = start.monthOf(today)
+        return if (today.isBefore(start.first(current).plusDays(3))) current.minusMonths(1) else null
+    }
+
+    /** "November: ₹42,300 spent" and a line on how it went, with its days if they aren't the calendar's. */
     fun recapText(r: Recap, month: YearMonth, topCategory: String?): Pair<String, String> {
         val name = month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
         val title = "$name: ${Money.format(r.spentPaise)} spent"
         val parts = buildList {
+            Formats.monthDates(r)?.let(::add)
             r.change?.let { c -> add(if (c > 0) "$c% more than the month before" else if (c < 0) "${-c}% less than the month before" else "Same as the month before") }
             if (topCategory != null && r.topCategoryPaise > 0) add("Most on $topCategory (${Money.format(r.topCategoryPaise)})")
             if (r.incomePaise > 0) add("${Money.format(r.incomePaise)} came in")
@@ -187,7 +198,7 @@ object DailyWork {
         if (m.getNotificationChannel(CHANNEL_RECAP) == null) {
             m.createNotificationChannel(
                 NotificationChannel(CHANNEL_RECAP, "Monthly recap", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Last month's spending, on the 1st."
+                    description = "Last month's spending, as a new month starts."
                 },
             )
         }

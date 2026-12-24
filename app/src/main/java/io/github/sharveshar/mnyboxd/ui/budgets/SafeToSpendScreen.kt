@@ -105,16 +105,16 @@ data class SafeToSpendUiState(
 /** Recalculates whenever the budgets, the spending in the period or the date change. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SafeToSpendViewModel(repos: Repositories, private val zone: () -> ZoneId = { ZoneId.systemDefault() }) : ViewModel() {
-    val state: StateFlow<SafeToSpendUiState> = Today.date.flatMapLatest { today ->
+    val state: StateFlow<SafeToSpendUiState> = combine(Today.date, repos.monthStart, ::Pair).flatMapLatest { (today, start) ->
         combine(
-            repos.transactions.observeSpendRecords(safeToSpendRange(today, zone())),
+            repos.transactions.observeSpendRecords(safeToSpendRange(today, zone(), start)),
             repos.budgets.observeBook(),
             repos.categories.observeAll(),
         ) { records, book, cats ->
             SafeToSpendUiState(
                 loading = false,
                 today = today,
-                report = book.safeToSpend(records, today, zone()),
+                report = book.safeToSpend(records, today, zone(), start),
                 categories = cats.associate { it.id to CategoryUi.from(it) },
             )
         }

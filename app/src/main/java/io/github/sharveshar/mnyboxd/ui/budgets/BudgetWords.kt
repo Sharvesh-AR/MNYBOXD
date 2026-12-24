@@ -4,8 +4,10 @@
 package io.github.sharveshar.mnyboxd.ui.budgets
 
 import io.github.sharveshar.mnyboxd.core.money.Money
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.insights.BudgetLevel
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
+import io.github.sharveshar.mnyboxd.domain.recurring.RepeatMath
 
 /** How budgets talk about their period, in one place so every screen says it the same way. */
 object BudgetWords {
@@ -56,9 +58,9 @@ object BudgetWords {
     fun count(n: Int, period: BudgetPeriod) = "$n ${period.unit}" + if (n == 1) "" else "s"
 
     /** What the editor says about when the budget starts over. */
-    fun rhythm(period: BudgetPeriod) = when (period) {
+    fun rhythm(period: BudgetPeriod, start: MonthStart) = when (period) {
         BudgetPeriod.DAILY -> "Starts over every day at midnight."
         BudgetPeriod.WEEKLY -> "Runs Monday to Sunday and starts over every Monday."
-        BudgetPeriod.MONTHLY -> "Starts over on the 1st of every month."
+        BudgetPeriod.MONTHLY -> "Starts over on the ${RepeatMath.ordinal(start.day)} of every month" + if (start.day > 28) ", or its last day." else "."
     }
 }

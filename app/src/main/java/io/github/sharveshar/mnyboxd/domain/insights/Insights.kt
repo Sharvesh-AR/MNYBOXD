@@ -4,6 +4,7 @@
 package io.github.sharveshar.mnyboxd.domain.insights
 
 import io.github.sharveshar.mnyboxd.core.time.DateSpan
+import io.github.sharveshar.mnyboxd.core.time.MonthStart
 import io.github.sharveshar.mnyboxd.domain.model.PaymentChannel
 import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import java.time.Instant
@@ -25,11 +26,6 @@ data class TimeRange(val startMillis: Long, val endMillis: Long) {
     operator fun contains(t: Long) = t in startMillis until endMillis
 
     companion object {
-        fun month(month: YearMonth, zone: ZoneId) = TimeRange(
-            month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
-            month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
-        )
-
         fun days(start: LocalDate, count: Int, zone: ZoneId) = TimeRange(
             start.atStartOfDay(zone).toInstant().toEpochMilli(),
             start.plusDays(count.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
@@ -40,6 +36,9 @@ data class TimeRange(val startMillis: Long, val endMillis: Long) {
         fun span(span: DateSpan, zone: ZoneId) = days(span.from, span.days, zone)
     }
 }
+
+/** The days of [month], as the user's months go. */
+fun MonthStart.range(month: YearMonth, zone: ZoneId) = TimeRange.span(span(month), zone)
 
 enum class BudgetLevel { OK, WARNING, EXCEEDED }
 
@@ -152,18 +151,19 @@ object Insights {
     }
 
     /** [month] up to [today] (or all of it, if it's over), against the same days of the month before. */
-    fun monthRecap(records: List<SpendRecord>, month: YearMonth, today: LocalDate, zone: ZoneId): Recap {
+    fun monthRecap(records: List<SpendRecord>, month: YearMonth, today: LocalDate, zone: ZoneId, start: MonthStart): Recap {
+        val span = start.span(month)
         val elapsed = when {
-            YearMonth.from(today) == month -> today.dayOfMonth
-            month.isAfter(YearMonth.from(today)) -> 0
-            else -> month.lengthOfMonth()
+            today.isBefore(span.from) -> 0
+            today.isAfter(span.to) -> span.days
+            else -> DateSpan(span.from, today).days
         }
         val previous = month.minusMonths(1)
-        return recap(records, month.atDay(1), month.lengthOfMonth(), minOf(elapsed, month.lengthOfMonth()), previous.atDay(1), zone)
+        return recap(records, span.from, span.days, elapsed, start.first(previous), zone)
             .let { r ->
                 // A month longer than the one before is compared with the whole of that month.
-                if (elapsed > previous.lengthOfMonth()) {
-                    r.copy(previousPaise = netSpend(records.filter { it.occurredAt in TimeRange.month(previous, zone) }))
+                if (elapsed > start.days(previous)) {
+                    r.copy(previousPaise = netSpend(records.filter { it.occurredAt in start.range(previous, zone) }))
                 } else r
             }
     }
@@ -215,8 +215,8 @@ object Insights {
 
     data class MonthTotals(val month: YearMonth, val spentPaise: Long, val incomePaise: Long)
 
-    fun monthlyTotals(records: Iterable<SpendRecord>, months: List<YearMonth>, zone: ZoneId): List<MonthTotals> {
-        val byMonth = records.groupBy { YearMonth.from(Instant.ofEpochMilli(it.occurredAt).atZone(zone)) }
+    fun monthlyTotals(records: Iterable<SpendRecord>, months: List<YearMonth>, zone: ZoneId, start: MonthStart): List<MonthTotals> {
+        val byMonth = records.groupBy { start.monthOf(Instant.ofEpochMilli(it.occurredAt).atZone(zone).toLocalDate()) }
         return months.map { m ->
             val list = byMonth[m].orEmpty()
             MonthTotals(m, netSpend(list), income(list))
@@ -224,12 +224,9 @@ object Insights {
     }
 
     /**
-     * Average daily net spend for [month]. For the current month only elapsed days count;
-     * future months return 0. Rounded half-up to the nearest paisa.
+     * Average daily net spend over [span]. The days still to come don't count, and a span that
+     * hasn't started is 0. Rounded half-up to the nearest paisa.
      */
-    fun dailyAverage(spentPaise: Long, month: YearMonth, today: LocalDate): Long = dailyAverage(spentPaise, DateSpan.month(month), today)
-
-    /** The same for any days: the ones still to come don't count. */
     fun dailyAverage(spentPaise: Long, span: DateSpan, today: LocalDate): Long {
         if (span.from.isAfter(today)) return 0
         val days = DateSpan(span.from, minOf(span.to, today)).days
