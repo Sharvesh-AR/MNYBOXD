@@ -55,7 +55,7 @@ class BackupRepository(
 
     suspend fun snapshot(): BackupSnapshot = db.withTransaction {
         val receipts = receipts()
-        BackupSnapshot(
+        BackupValidator.withoutLeftovers(BackupSnapshot(
             schema = BackupCodec.SCHEMA_VERSION,
             createdAt = clock(),
             accounts = db.accountDao().getAll().map {
@@ -111,7 +111,7 @@ class BackupRepository(
             favourites = db.favouriteDao().getAll().map {
                 BackupFavourite(it.id, it.name, it.type.name, it.amountPaise, it.accountId, it.categoryId, it.channel?.name, it.provider?.name, it.sortOrder, it.createdAt, it.updatedAt)
             }.takeIf { it.isNotEmpty() },
-        )
+        ))
     }
 
     /**

@@ -120,6 +120,15 @@ interface AccountDao {
     )
     suspend fun countReferences(id: Long): Int
 
+    /** Favourites and repeating entries that would have nowhere to go without it (plain ids, so nothing else stops a delete). */
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM favourites WHERE account_id = :id)
+             + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR to_account_id = :id)
+        """,
+    )
+    suspend fun countPlans(id: Long): Int
+
     @Query("SELECT COALESCE(MAX(sort_order), 0) FROM accounts")
     suspend fun maxSortOrder(): Int
 
@@ -184,6 +193,10 @@ interface CategoryDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE category_id = :id")
     suspend fun countTransactions(id: Long): Int
+
+    /** Favourites and repeating entries filed under it (plain ids, so nothing else stops a delete). */
+    @Query("SELECT (SELECT COUNT(*) FROM favourites WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)")
+    suspend fun countPlans(id: Long): Int
 
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteById(id: Long)

@@ -54,7 +54,24 @@ object BackupValidator {
     private val MONTH = Regex("""\d{4}-(0[1-9]|1[0-2])""")
     private const val MAX_PROBLEMS = 10
 
-    fun validate(s: BackupSnapshot): BackupValidation {
+    /**
+     * Without the favourites and repeating entries whose account is gone, or whose category is: a
+     * favourite is no use without one, a repeating entry can be given another. Versions 2.15 to 2.20
+     * let a category or account be deleted while these still used it, and that must never cost
+     * anyone the rest of their backup.
+     */
+    fun withoutLeftovers(s: BackupSnapshot): BackupSnapshot {
+        val accounts = s.accounts.mapTo(HashSet()) { it.id }
+        val categories = s.categories.mapTo(HashSet()) { it.id }
+        return s.copy(
+            favourites = s.favourites?.filter { it.accountId in accounts && it.categoryId in categories },
+            recurring = s.recurring?.filter { it.accountId in accounts && (it.toAccountId == null || it.toAccountId in accounts) }
+                ?.map { if (it.categoryId == null || it.categoryId in categories) it else it.copy(categoryId = null) },
+        )
+    }
+
+    fun validate(snapshot: BackupSnapshot): BackupValidation {
+        val s = withoutLeftovers(snapshot)
         val problems = mutableListOf<String>()
         fun fail(msg: String) { if (problems.size < MAX_PROBLEMS) problems += msg }
 

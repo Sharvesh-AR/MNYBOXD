@@ -132,6 +132,7 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
     /** Deletes only accounts that nothing refers to; otherwise the user must archive instead. */
     suspend fun deleteIfUnused(id: Long): WriteResult = db.withTransaction {
         if (dao.countReferences(id) > 0) return@withTransaction WriteResult.Rejected("This account has transactions. Archive it instead.")
+        if (dao.countPlans(id) > 0) return@withTransaction WriteResult.Rejected("A favourite or repeating entry uses this account. Archive it instead.")
         dao.deleteById(id)
         WriteResult.Ok(id)
     }
@@ -211,6 +212,7 @@ class CategoryRepository(private val db: MnyboxdDatabase) {
 
     suspend fun deleteIfUnused(id: Long): WriteResult = db.withTransaction {
         if (dao.countTransactions(id) > 0) return@withTransaction WriteResult.Rejected("This category is used by transactions. Archive it instead.")
+        if (dao.countPlans(id) > 0) return@withTransaction WriteResult.Rejected("A favourite or repeating entry uses this category. Archive it instead.")
         dao.deleteById(id) // budgets for it cascade
         WriteResult.Ok(id)
     }

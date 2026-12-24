@@ -106,8 +106,9 @@ class FavouriteRepositoryTest {
         assertEquals(0, target.favouriteDao().getAll().size)
         target.close()
 
+        // One whose account or category is gone is left out instead: BackupLeftoversTest.
         val f = snapshot.favourites!!.first()
-        for (bad in listOf(f.copy(accountId = 999), f.copy(categoryId = 999), f.copy(amountPaise = 0), f.copy(type = "TRANSFER"), f.copy(name = ""), f.copy(channel = "PIGEON"))) {
+        for (bad in listOf(f.copy(amountPaise = 0), f.copy(type = "TRANSFER"), f.copy(name = ""), f.copy(channel = "PIGEON"))) {
             assertTrue(bad.toString(), BackupValidator.validate(snapshot.copy(favourites = listOf(bad))) is BackupValidation.Invalid)
         }
     }
