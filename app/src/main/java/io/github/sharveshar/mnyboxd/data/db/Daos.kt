@@ -267,6 +267,19 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
+    // Changing many at once; callers keep the lists short enough for SQLite.
+    @Query("SELECT * FROM transactions WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<TransactionEntity>
+
+    @Update
+    suspend fun updateAll(transactions: List<TransactionEntity>)
+
+    @Query("DELETE FROM transactions WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("SELECT * FROM transactions WHERE refund_of_id IN (:ids)")
+    suspend fun refundsOf(ids: List<Long>): List<TransactionEntity>
+
     @Query("SELECT id FROM transactions WHERE client_ref = :clientRef")
     suspend fun findIdByClientRef(clientRef: String): Long?
 

@@ -59,6 +59,7 @@ class Repositories(
     val balances = io.github.sharveshar.mnyboxd.data.repo.BalanceFixer(db)
     val categories = CategoryRepository(db)
     val transactions = TransactionRepository(db, monthStart = monthStart)
+    val bulk = io.github.sharveshar.mnyboxd.data.repo.BulkRepository(db)
     val budgets = BudgetRepository(db)
     val goals = GoalRepository(db)
     val subscriptions = SubscriptionRepository(db)
