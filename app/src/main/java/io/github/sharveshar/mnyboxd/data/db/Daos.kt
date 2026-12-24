@@ -204,6 +204,44 @@ interface CategoryDao {
     @Query("SELECT COALESCE(MAX(sort_order), 0) FROM categories")
     suspend fun maxSortOrder(): Int
 
+    // Merging: what is filed under one category, moved to another, and moved back by Undo.
+
+    @Query("SELECT id FROM transactions WHERE category_id = :id")
+    suspend fun transactionsIn(id: Long): List<Long>
+
+    @Query("UPDATE transactions SET category_id = :into, updated_at = :now WHERE category_id = :from")
+    suspend fun moveTransactions(from: Long, into: Long, now: Long)
+
+    @Query("UPDATE transactions SET category_id = :to, updated_at = :now WHERE id IN (:ids) AND category_id = :from")
+    suspend fun moveTransactionsBack(ids: List<Long>, from: Long, to: Long, now: Long)
+
+    @Query("SELECT id FROM subscriptions WHERE category_id = :id")
+    suspend fun subscriptionsIn(id: Long): List<Long>
+
+    @Query("UPDATE subscriptions SET category_id = :into, updated_at = :now WHERE category_id = :from")
+    suspend fun moveSubscriptions(from: Long, into: Long, now: Long)
+
+    @Query("UPDATE subscriptions SET category_id = :to, updated_at = :now WHERE id IN (:ids) AND category_id = :from")
+    suspend fun moveSubscriptionsBack(ids: List<Long>, from: Long, to: Long, now: Long)
+
+    @Query("SELECT id FROM recurring WHERE category_id = :id")
+    suspend fun recurringIn(id: Long): List<Long>
+
+    @Query("UPDATE recurring SET category_id = :into, updated_at = :now WHERE category_id = :from")
+    suspend fun moveRecurring(from: Long, into: Long, now: Long)
+
+    @Query("UPDATE recurring SET category_id = :to, updated_at = :now WHERE id IN (:ids) AND category_id = :from")
+    suspend fun moveRecurringBack(ids: List<Long>, from: Long, to: Long, now: Long)
+
+    @Query("SELECT id FROM favourites WHERE category_id = :id")
+    suspend fun favouritesIn(id: Long): List<Long>
+
+    @Query("UPDATE favourites SET category_id = :into, updated_at = :now WHERE category_id = :from")
+    suspend fun moveFavourites(from: Long, into: Long, now: Long)
+
+    @Query("UPDATE favourites SET category_id = :to, updated_at = :now WHERE id IN (:ids) AND category_id = :from")
+    suspend fun moveFavouritesBack(ids: List<Long>, from: Long, to: Long, now: Long)
+
     /** Most recently used expense categories, newest first. */
     @Query(
         """

@@ -9,7 +9,6 @@ import io.github.sharveshar.mnyboxd.data.db.AccountEntity
 import io.github.sharveshar.mnyboxd.data.db.AccountWithBalance
 import io.github.sharveshar.mnyboxd.data.db.BudgetEntity
 import io.github.sharveshar.mnyboxd.data.db.BudgetOverrideEntity
-import io.github.sharveshar.mnyboxd.data.db.CategoryEntity
 import io.github.sharveshar.mnyboxd.data.db.MnyboxdDatabase
 import io.github.sharveshar.mnyboxd.domain.cards.CardRules
 import io.github.sharveshar.mnyboxd.domain.ledger.TransactionRules
@@ -17,7 +16,6 @@ import io.github.sharveshar.mnyboxd.domain.message.AccountDigits
 import io.github.sharveshar.mnyboxd.domain.model.AccountType
 import io.github.sharveshar.mnyboxd.domain.model.BudgetPeriod
 import io.github.sharveshar.mnyboxd.domain.model.CategoryKind
-import io.github.sharveshar.mnyboxd.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.time.YearMonth
@@ -174,54 +172,6 @@ class AccountRepository(private val db: MnyboxdDatabase, private val clock: () -
     }
 
     private fun clean(s: String) = TransactionRules.sanitizeDescription(s)
-}
-
-class CategoryRepository(private val db: MnyboxdDatabase) {
-    private val dao = db.categoryDao()
-
-    fun observeAll(): Flow<List<CategoryEntity>> = dao.observeAll()
-
-    fun observeRecentlyUsed(type: TransactionType, limit: Int = 6): Flow<List<Long>> =
-        dao.observeRecentlyUsed(type.name, limit)
-
-    suspend fun create(name: String, kind: CategoryKind, iconKey: String, colorIndex: Int): WriteResult = db.withTransaction {
-        val clean = TransactionRules.sanitizeDescription(name)
-        validateName(clean)?.let { return@withTransaction WriteResult.Rejected(it) }
-        if (dao.findByName(kind.name, clean) != null) return@withTransaction WriteResult.Rejected("A category with that name already exists")
-        val id = dao.insert(
-            CategoryEntity(name = clean, kind = kind, iconKey = iconKey, colorIndex = colorIndex.coerceIn(0, 9), sortOrder = dao.maxSortOrder() + 1),
-        )
-        WriteResult.Ok(id)
-    }
-
-    suspend fun update(id: Long, name: String, iconKey: String, colorIndex: Int): WriteResult = db.withTransaction {
-        val existing = dao.getById(id) ?: return@withTransaction WriteResult.Rejected("Category not found")
-        val clean = TransactionRules.sanitizeDescription(name)
-        validateName(clean)?.let { return@withTransaction WriteResult.Rejected(it) }
-        val clash = dao.findByName(existing.kind.name, clean)
-        if (clash != null && clash.id != id) return@withTransaction WriteResult.Rejected("A category with that name already exists")
-        dao.update(existing.copy(name = clean, iconKey = iconKey, colorIndex = colorIndex.coerceIn(0, 9)))
-        WriteResult.Ok(id)
-    }
-
-    suspend fun setArchived(id: Long, archived: Boolean): WriteResult = db.withTransaction {
-        val existing = dao.getById(id) ?: return@withTransaction WriteResult.Rejected("Category not found")
-        dao.update(existing.copy(archived = archived))
-        WriteResult.Ok(id)
-    }
-
-    suspend fun deleteIfUnused(id: Long): WriteResult = db.withTransaction {
-        if (dao.countTransactions(id) > 0) return@withTransaction WriteResult.Rejected("This category is used by transactions. Archive it instead.")
-        if (dao.countPlans(id) > 0) return@withTransaction WriteResult.Rejected("A favourite or repeating entry uses this category. Archive it instead.")
-        dao.deleteById(id) // budgets for it cascade
-        WriteResult.Ok(id)
-    }
-
-    private fun validateName(name: String): String? = when {
-        name.isEmpty() -> "Enter a name"
-        name.length > 30 -> "Name must be 30 characters or fewer"
-        else -> null
-    }
 }
 
 /**
