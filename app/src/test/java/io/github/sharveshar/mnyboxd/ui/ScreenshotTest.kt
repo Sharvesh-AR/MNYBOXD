@@ -31,8 +31,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -129,6 +132,10 @@ class ScreenshotTest {
         val flight = TransactionDraft(TransactionType.EXPENSE, 24_600_00, bank, null, category("shopping"), PaymentChannel.NET_BANKING, null, null, "New laptop", at)
         check(repos.transactions.save(flight, "readme-laptop") is SaveResult.Saved)
 
+        // Room for that and the rent, so the pictures show a month that's going well.
+        repos.budgets.setLimit(null, 95_000_00)
+        repos.budgets.setLimit(category("shopping"), 40_000_00)
+
         ok(repos.goals.create(GoalInput("New phone", 80_000_00, "", "phone", today.plusMonths(5)), 46_000_00))
         ok(repos.goals.create(GoalInput("Emergency fund", 1_00_000_00, "Six months of rent and bills", "protection"), 64_500_00))
         ok(repos.goals.create(GoalInput("Goa trip", 30_000_00, "", "beach", today.plusMonths(2)), 21_000_00))
@@ -159,10 +166,24 @@ class ScreenshotTest {
         }
     }
 
+    /** Lets the database answer, which happens on other threads in real time, and every animation finish. */
     private fun settle() {
-        compose.mainClock.advanceTimeBy(2_000)
-        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        repeat(8) {
+            Thread.sleep(30)
+            compose.mainClock.advanceTimeBy(300)
+            ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS)
+        }
         compose.waitForIdle()
+    }
+
+    /** Scrolls the page until [text] is near the top, clear of the dock at the bottom. */
+    private fun bringUp(text: String) {
+        val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst()
+        list.performScrollToNode(androidx.compose.ui.test.hasText(text))
+        settle()
+        val by = compose.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot.top - compose.onRoot().fetchSemanticsNode().size.height * 0.07f
+        list.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, by) }
+        settle()
     }
 
     /** ₹180 on food: within every sample budget, so no warning joins the bill. */
@@ -190,7 +211,8 @@ class ScreenshotTest {
         settle()
         compose.onNode(tab("Activity")).performClick(); shot("activity")
         compose.onNode(tab("Accounts")).performClick(); shot("accounts")
-        compose.onNode(tab("Insights")).performClick(); shot("insights")
+        compose.onNode(tab("Insights")).performClick(); settle()
+        bringUp("By category"); shot("insights")
         compose.onNode(tab("Budgets")).performClick(); shot("budgets")
         tap("Safe to spend"); shot("safe-to-spend"); back()
         // Clear of the dock, which floats over the bottom of the list.
@@ -268,7 +290,7 @@ class ScreenshotTest {
         launch(container)
         fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
         compose.onNode(tab("Insights")).performClick(); settle()
-        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasText("Calendar"))
+        bringUp("Calendar")
         compose.onAllNodes(hasContentDescription("Previous month")).onLast().performClick(); shot("calendar-previous")
         compose.onNode(tab("Accounts")).performClick(); settle()
         compose.onAllNodes(hasContentDescription("HDFC Savings", substring = true)).onFirst().performClick(); shot("account")
@@ -280,6 +302,80 @@ class ScreenshotTest {
         settle()
         compose.onAllNodesWithText("Details").onLast().performScrollTo().performClick(); settle()
         compose.onAllNodesWithText("Add a note").onLast().performScrollTo().performTextInput("m"); shot("note-suggestions")
+        closeApp(db)
+    }
+
+    /** A bank's message in Quick Add, choosing many, the calendar, credit cards and a trip abroad. */
+    @Test fun captureNewest() {
+        val out = outputDir()
+        val (container, db) = sampleApp()
+        val repos = container.repositories
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        runBlocking {
+            container.preferences.setCardsEnabled(true)
+            container.preferences.setFeature(io.github.sharveshar.mnyboxd.data.prefs.Feature.CURRENCY, true)
+            val accounts = repos.accounts.observeWithBalances().first().associateBy { it.account.name }
+            val categories = repos.categories.observeAll().first().associateBy { it.key }
+            repos.cards.setBillDays(accounts.getValue("ICICI Coral").account.id, today.minusDays(6).dayOfMonth.coerceAtMost(28), today.plusDays(9).dayOfMonth.coerceAtMost(28), true)
+            repos.accounts.create(io.github.sharveshar.mnyboxd.data.repo.AccountInput("Axis Ace", "Axis Bank", io.github.sharveshar.mnyboxd.domain.model.AccountType.CREDIT_CARD, 11_240_00, null, 80_000_00, 6, statementDay = 12, dueDay = 28))
+            val trip = (repos.trips.create(io.github.sharveshar.mnyboxd.data.repo.TripInput("Bangkok", "THB", today.minusDays(3), today.plusDays(2), 45_000_00)) as WriteResult.Ok).id
+            val spent = listOf(
+                Triple("Hotel", 5_200, "travel") to 3L, Triple("Street food", 380, "food") to 3L, Triple("Train to the city", 45, "transport") to 3L,
+                Triple("Boat on the river", 600, "entertainment") to 2L, Triple("Night market", 1_250, "shopping") to 1L, Triple("Pad thai", 160, "food") to 1L,
+            )
+            for ((what, daysAgo) in spent) {
+                val (note, baht, key) = what
+                val at = today.minusDays(daysAgo).atTime(13, 10).atZone(zone).toInstant().toEpochMilli()
+                val draft = TransactionDraft(TransactionType.EXPENSE, baht * 265L, accounts.getValue("SBI Salary").account.id, null, categories.getValue(key).id, null, null, null, note, at, trip, "THB", baht * 100L)
+                check(repos.transactions.save(draft, "readme-trip-$note") is SaveResult.Saved)
+            }
+        }
+        launch(container)
+        fun shot(name: String) { settle(); compose.captureScreen().savePng(File(out, "$name.png")) }
+        fun back() { compose.onNodeWithContentDescription("Back").performClick(); settle() }
+        val clickable = androidx.compose.ui.test.hasClickAction()
+        val list = androidx.compose.ui.test.hasScrollToNodeAction()
+        fun open(label: String) {
+            val row = hasContentDescription(label, substring = true) and clickable and !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            compose.onAllNodes(list).onFirst().performScrollToNode(row)
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+            settle()
+            compose.onNode(row).performClick()
+            settle()
+        }
+        try {
+            settle()
+            val message = "Sent Rs.480.00\nFrom HDFC Bank A/C *1234\nTo SWIGGY LIMITED\nOn ${today.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"))}\nRef 100000000001"
+            entry = EntryViewModel(repos, container.preferences, SavedStateHandle(mapOf("message" to message)))
+            sheet = true
+            shot("bank-message")
+            sheet = false
+            settle()
+
+            compose.onNode(tab("Activity")).performClick(); settle()
+            val rows = hasContentDescription(", Expense, ", substring = true) and clickable
+            compose.onAllNodes(rows)[0].performTouchInput { longClick() }; settle()
+            for (i in listOf(1, 3, 4)) compose.onAllNodes(rows)[i].performClick()
+            shot("select-many")
+            compose.onNodeWithContentDescription("Stop selecting").performClick(); settle()
+
+            compose.onNode(tab("Insights")).performClick(); settle()
+            bringUp("Calendar")
+            shot("calendar")
+
+            compose.onNode(tab("Budgets")).performClick(); settle()
+            open("Credit cards, ")
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.8f) }
+            shot("cards"); back()
+            open("Trips, "); shot("trips")
+            compose.onAllNodesWithText("Bangkok").onFirst().performClick(); shot("trip")
+        } finally {
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                container.preferences.setCardsEnabled(false)
+                container.preferences.setFeature(io.github.sharveshar.mnyboxd.data.prefs.Feature.CURRENCY, false)
+            }
+        }
         closeApp(db)
     }
 
@@ -320,7 +416,7 @@ class ScreenshotTest {
         entry = EntryViewModel(repos, container.preferences, SavedStateHandle())
         sheet = true
         settle()
-        entry!!.digit('9'); entry!!.setNote("Swiggy"); shot("favourites-quick-add")
+        for (d in "249") entry!!.digit(d); entry!!.setNote("Swiggy"); shot("favourites-quick-add")
         sheet = false
         settle()
         compose.onNodeWithContentDescription("Settings").performClick(); settle()

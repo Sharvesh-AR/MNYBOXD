@@ -120,7 +120,7 @@ app/src/main/java/io/github/sharveshar/mnyboxd/
 
 ## Tests
 
-More than 300 automated tests (plus opt-in screenshot tests) cover balance rules (including a
+About 600 automated tests (plus opt-in screenshot tests) cover balance rules (including a
 randomized property test that checks SQL balances against a reference calculator), validation,
 paise precision, duplicate prevention, voice parsing, insights, daily, weekly and monthly budgets,
 Safe to spend, savings goals, subscriptions and their reminders, lent and borrowed money, bills,

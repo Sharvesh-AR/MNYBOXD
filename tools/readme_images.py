@@ -14,10 +14,13 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-SCREENS = [
-    "home", "quick-add", "activity", "accounts", "budgets", "safe-to-spend",
-    "goals", "subscriptions", "loans", "insights", "home-light",
-]
+# Each picture in docs/screenshots, and the capture it's made from when that has another name.
+SCREENS = {
+    "home": None, "quick-add": "favourites-quick-add", "bank-message": None, "select-many": None,
+    "activity": None, "accounts": None, "budgets": None, "safe-to-spend": None, "insights": None,
+    "calendar": None, "places": None, "year": "year-3", "afford": None, "forecast": None, "goals": None,
+    "subscriptions": None, "loans": None, "cards": None, "trip": None, "home-light": None,
+}
 WIDTH = 480
 RADIUS = 40
 EDGE = (128, 128, 134, 110)
@@ -76,8 +79,8 @@ def main():
     shots = Path(sys.argv[1])
     out = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
     out.mkdir(parents=True, exist_ok=True)
-    for name in SCREENS:
-        rounded(Image.open(shots / f"{name}.png")).save(out / f"{name}.png", optimize=True)
+    for name, capture in SCREENS.items():
+        rounded(Image.open(shots / f"{capture or name}.png")).save(out / f"{name}.png", optimize=True)
     widgets(shots).save(out / "widgets.png", optimize=True)
     bill(shots, out)
 
